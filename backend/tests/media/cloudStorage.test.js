@@ -117,3 +117,56 @@ test("without Cloudinary nothing is uploaded at publish", () =>
         assert.equal(r.moved, 0);
         assert.match(doc.media[0].url, /localhost/);
     }));
+
+test("uploadBuffer auto-corrects resourceType from video to image when buffer is a JPEG", () =>
+    withEnv(CLOUD, async () => {
+        const f = fakeCloudinary();
+        const jpegBuffer = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]); // JPEG magic header
+        const r = await cloud.uploadBuffer(jpegBuffer, {
+            folder: "weekly",
+            resourceType: "video", // Mislabeled by caller!
+            mimeType: "video/mp4",
+            filename: "week_thu-1.jpg",
+        }, { fetchImpl: f.fetchImpl });
+
+        // Must NOT call /video/upload, must call /image/upload
+        assert.match(f.uploads[0].url, /\/image\/upload$/);
+        assert.equal(f.uploads[0].type, "image/jpeg");
+        assert.match(r.url, /\/image\/upload\//);
+    }));
+
+test("prepareMediaForPublish heals mislabeled video type on JPEG files and adapts contentType from reel to image", () =>
+    withEnv(CLOUD, async () => {
+        const dir = path.join(storage.UPLOADS_ROOT, "weekly");
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, "week_slot_1.jpg");
+        const jpegBuffer = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+        fs.writeFileSync(file, jpegBuffer);
+
+        const doc = {
+            contentType: "reel",
+            media: [
+                {
+                    type: "video", // Mislabeled by weekly planner
+                    url: `http://localhost:5000/uploads/weekly/week_slot_1.jpg`,
+                    mimeType: "image/jpeg",
+                    source: "url",
+                },
+            ],
+            markModified(field) { this[`modified_${field}`] = true; },
+        };
+
+        const f = fakeCloudinary();
+        const r = await withFetch(f.fetchImpl, () => prepareMediaForPublish(doc));
+        fs.unlinkSync(file);
+
+        assert.equal(r.moved, 1);
+        // Media type was healed from "video" to "image"
+        assert.equal(doc.media[0].type, "image");
+        assert.match(doc.media[0].url, /^https:\/\/res\.cloudinary\.com\/.*sociva\/posts/);
+        // Post contentType was adapted from "reel" to "image"
+        assert.equal(doc.contentType, "image");
+        assert.equal(doc.modified_media, true);
+        assert.equal(doc.modified_contentType, true);
+        assert.match(f.uploads[0].url, /\/image\/upload$/);
+    }));

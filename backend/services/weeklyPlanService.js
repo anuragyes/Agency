@@ -16,6 +16,7 @@ const LLMFactory = require("../llm/factory/LLMFactory");
 const geminiClient = require("./imageGen/geminiImageClient.js");
 const stabilityClient = require("./imageGen/stabilityClient.js");
 const cloudflareClient = require("./imageGen/cloudflareImageClient.js");
+const cloudStorage = require("./cloudStorage.js");
 const { sanitizeVisualPrompt, STRICT_NEGATIVE_PROMPT } = require("./imageGen/promptSanitizer.js");
 const { resolveBrandProfile } = require("./imageGen/brandProfileResolver.js");
 const { renderWithAutoCorrection } = require("./imageGen/autoCorrector.js");
@@ -170,10 +171,23 @@ const generateImageBuffer = async (prompt, format = "image", dayName = "Day", to
 };
 
 /**
- * Save image buffer to local uploads directory and return public URL
+ * Save image buffer to Cloudinary (when configured) or local uploads directory, returning public URL
  */
 const saveImageToUploads = async (buffer, slotId) => {
   const filename = `week_${slotId}_${crypto.randomBytes(4).toString("hex")}.jpg`;
+  if (cloudStorage.isConfigured()) {
+    try {
+      const up = await cloudStorage.uploadBuffer(buffer, {
+        folder: "weekly",
+        resourceType: "image",
+        mimeType: "image/jpeg",
+        filename,
+      });
+      if (up?.url) return up.url;
+    } catch (err) {
+      console.warn("[WeeklyPlanService] Direct Cloudinary upload failed, falling back to disk:", err.message);
+    }
+  }
   const filepath = path.join(UPLOAD_DIR, filename);
   await sharp(buffer).jpeg({ quality: 92 }).toFile(filepath);
   return `${getBackendUrl()}/uploads/weekly/${filename}`;
@@ -459,11 +473,25 @@ const scheduleApprovedSlots = async (planId, userId) => {
 
   for (const slot of approvedSlots) {
     const scheduledAt = combineDateAndTime(slot.date, slot.time);
+    const isVideoFile = (url) => /\.(mp4|mov|webm|m4v|quicktime)(\?.*)?$/i.test(String(url || ""));
     const mediaItems = (slot.mediaUrls || []).map((u) => ({
-      type: slot.format === "reel" ? "video" : "image",
+      type: isVideoFile(u) ? "video" : "image",
       url: u,
       source: "url",
     }));
+
+    const hasVideo = mediaItems.some((m) => m.type === "video");
+    const count = mediaItems.length;
+
+    // Determine accurate live contentType:
+    // If format is carousel or has multiple images -> "carousel"
+    // If format is reel AND actually has video -> "reel"
+    // Otherwise -> "image" (single image post)
+    const effectiveContentType = (slot.format === "carousel" || count > 1)
+      ? "carousel"
+      : (slot.format === "reel" && hasVideo)
+      ? "reel"
+      : "image";
 
     let createdDoc = null;
 
@@ -471,7 +499,7 @@ const scheduleApprovedSlots = async (planId, userId) => {
       createdDoc = await YouTubePost.create({
         userId,
         productId: plan.productId,
-        contentType: slot.format === "video" ? "video" : "short",
+        contentType: hasVideo ? (slot.format === "video" ? "video" : "short") : "short",
         status: "scheduled",
         scheduledAt,
         content: {
@@ -487,7 +515,7 @@ const scheduleApprovedSlots = async (planId, userId) => {
       createdDoc = await FacebookPost.create({
         userId,
         productId: plan.productId,
-        contentType: slot.format === "carousel" ? "carousel" : slot.format === "reel" ? "reel" : "image",
+        contentType: effectiveContentType,
         status: "scheduled",
         scheduledAt,
         scheduledPlacement: "feed",
@@ -510,7 +538,7 @@ const scheduleApprovedSlots = async (planId, userId) => {
       createdDoc = await InstagramPost.create({
         userId,
         productId: plan.productId,
-        contentType: slot.format === "carousel" ? "carousel" : slot.format === "reel" ? "reel" : "image",
+        contentType: effectiveContentType,
         status: "scheduled",
         scheduledAt,
         scheduledPlacement: "feed",

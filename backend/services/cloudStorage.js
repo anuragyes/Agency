@@ -42,9 +42,41 @@ const sign = (params, apiSecret) => {
 };
 
 /**
+ * Detect whether buffer or filename is genuinely an image vs a video.
+ * Prevents uploading JPEGs to /video/upload which causes Cloudinary "Unsupported file type jpeg".
+ */
+const isImage = (buf, filename, mimeType) => {
+    if (buf && buf.length >= 3) {
+        // JPEG: FF D8 FF
+        if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+        // PNG: 89 50 4E 47
+        if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+        // GIF: 47 49 46
+        if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return true;
+        // WebP: RIFF....WEBP
+        if (buf.length >= 12 && buf.slice(0, 4).toString() === "RIFF" && buf.slice(8, 12).toString() === "WEBP") return true;
+    }
+    const ext = String(filename || "").split(/[#?]/)[0].split(".").pop().toLowerCase();
+    if (["jpg", "jpeg", "png", "webp", "gif", "svg", "bmp", "avif"].includes(ext)) return true;
+    if (String(mimeType || "").startsWith("image/")) return true;
+    return false;
+};
+
+const isVideo = (buf, filename, mimeType) => {
+    const ext = String(filename || "").split(/[#?]/)[0].split(".").pop().toLowerCase();
+    if (["mp4", "m4v", "mov", "quicktime", "webm", "avi", "mkv"].includes(ext)) return true;
+    if (String(mimeType || "").startsWith("video/")) return true;
+    if (buf && buf.length >= 8) {
+        const magic = buf.slice(4, 8).toString();
+        if (["ftyp", "moov", "wide", "mdat"].includes(magic)) return true;
+    }
+    return false;
+};
+
+/**
  * Upload a file buffer -> permanent public https URL.
  * @param {Buffer} buffer
- * @param {Object} o { folder: "generated"|"instagram"|..., resourceType: "image"|"video", mimeType, filename }
+ * @param {Object} o { folder: "generated"|"instagram"|..., resourceType: "image"|"video"|"auto", mimeType, filename }
  * @returns {Promise<{ url, publicId, bytes, format }>}
  */
 const uploadBuffer = async (buffer, { folder = "uploads", resourceType = "image", mimeType = "application/octet-stream", filename = "file" } = {}, { fetchImpl = fetch } = {}) => {
@@ -54,14 +86,33 @@ const uploadBuffer = async (buffer, { folder = "uploads", resourceType = "image"
     const timestamp = Math.floor(Date.now() / 1000);
     const signed = { folder: fullFolder, timestamp };
 
+    // Auto-detect and correct mismatched media type so JPEGs are never sent to /video/upload
+    let effectiveType = resourceType === "video" ? "video" : "image";
+    let effectiveMime = mimeType;
+
+    if (isImage(buffer, filename, mimeType)) {
+        effectiveType = "image";
+        if (!effectiveMime || effectiveMime === "application/octet-stream" || effectiveMime.startsWith("video/")) {
+            const ext = String(filename || "").split(/[#?]/)[0].split(".").pop().toLowerCase();
+            effectiveMime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+        }
+    } else if (isVideo(buffer, filename, mimeType)) {
+        effectiveType = "video";
+        if (!effectiveMime || effectiveMime === "application/octet-stream" || effectiveMime.startsWith("image/")) {
+            effectiveMime = "video/mp4";
+        }
+    } else if (resourceType === "auto") {
+        effectiveType = "auto";
+    }
+
     const form = new FormData();
-    form.append("file", new Blob([buffer], { type: mimeType }), filename);
+    form.append("file", new Blob([buffer], { type: effectiveMime }), filename);
     form.append("api_key", cfg.apiKey);
     form.append("timestamp", String(timestamp));
     form.append("folder", fullFolder);
     form.append("signature", sign(signed, cfg.apiSecret));
 
-    const type = resourceType === "video" ? "video" : "image";
+    const type = effectiveType;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), Number(process.env.CLOUDINARY_TIMEOUT_MS || 300000));
     let res;
@@ -107,18 +158,23 @@ const moveLocalMediaToCloud = async (media, localFileFor, { readFile = require("
             continue;
         }
         const buf = await readFile(file);
-        const isVideo = m.type === "video";
+        const img = isImage(buf, file, m.mimeType);
+        const vid = !img && (m.type === "video" || isVideo(buf, file, m.mimeType));
+
         const up = await uploadBuffer(buf, {
             folder: "posts",
-            resourceType: isVideo ? "video" : "image",
-            mimeType: m.mimeType || (isVideo ? "video/mp4" : "image/jpeg"),
+            resourceType: vid ? "video" : "image",
+            mimeType: img
+                ? (m.mimeType && m.mimeType.startsWith("image/") ? m.mimeType : "image/jpeg")
+                : (vid ? (m.mimeType && m.mimeType.startsWith("video/") ? m.mimeType : "video/mp4") : "application/octet-stream"),
             filename: String(file).split(/[\\/]/).pop(),
         }, { fetchImpl });
         m.url = up.url;
+        m.type = vid ? "video" : "image"; // heal incorrect 'video' type on image files
         m.source = "upload";
         moved++;
     }
     return { moved, missing };
 };
 
-module.exports = { isConfigured, config, uploadBuffer, moveLocalMediaToCloud, isLocalUrl, sign };
+module.exports = { isConfigured, config, uploadBuffer, moveLocalMediaToCloud, isLocalUrl, sign, isImage, isVideo };

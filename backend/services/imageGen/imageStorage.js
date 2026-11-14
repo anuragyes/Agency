@@ -12,7 +12,7 @@ const cloudStorage = require("../cloudStorage.js");
 const UPLOADS_ROOT = path.join(__dirname, "..", "..", "uploads");
 const GENERATED_DIR = path.join(UPLOADS_ROOT, "generated");
 const LOGO_DIR = path.join(UPLOADS_ROOT, "logos");
-const DIRS = { generated: GENERATED_DIR, logos: LOGO_DIR, products: path.join(UPLOADS_ROOT, "products") };
+const DIRS = { generated: GENERATED_DIR, logos: LOGO_DIR, products: path.join(UPLOADS_ROOT, "products"), weekly: path.join(UPLOADS_ROOT, "weekly") };
 const MAX_REMOTE_BYTES = 10 * 1024 * 1024;
 
 /** PUBLIC_BASE_URL (ngrok / your domain) or the host the request came in on */
