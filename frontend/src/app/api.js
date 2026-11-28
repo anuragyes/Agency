@@ -352,8 +352,8 @@ export const simulateInboxWebhook = (payload) =>
 export const getConnectedAccounts = (productId) =>
   call(`/api/auth/accounts${productId ? `?productId=${encodeURIComponent(productId)}` : ""}`);
 
-export const disconnectAccount = (accountId) =>
-  call(`/api/auth/accounts/${accountId}`, { method: "DELETE" });
+export const disconnectAccount = (accountId, productId) =>
+  call(`/api/auth/accounts/${encodeURIComponent(accountId)}${productId ? `?productId=${encodeURIComponent(productId)}` : ""}`, { method: "DELETE" });
 
 export const getMetaConnectUrl = (productId) =>
   call(`/api/auth/meta/connect${productId ? `?productId=${encodeURIComponent(productId)}` : ""}`, {

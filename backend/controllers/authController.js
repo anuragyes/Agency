@@ -2,12 +2,12 @@
 // authController.js — Multi-tenant OAuth Controller
 // Manages OAuth authorization, callbacks, token exchange, and account storage.
 // ─────────────────────────────────────────────────────────────
-const axios = require("axios");
-const mongoose = require("mongoose");
-const SocialAccount = require("../models/SocialAccount.js");
-const { extendMetaToken } = require("../services/tokenService.js");
+const axios = require("axios");  // axios helps to use rest api and used for rest opertations
+const mongoose = require("mongoose");   //  it hepls to make schema or load th schema 
+const SocialAccount = require("../models/SocialAccount.js");  // getting the socal Account operation 
+const { extendMetaToken } = require("../services/tokenService.js");   //facebook token require from this file 
 
-const FB_GRAPH = "https://graph.facebook.com";
+const FB_GRAPH = "https://graph.facebook.com";  //offcai  graph api which helps to get the  data from offical instragm ,fb 
 
 const getBackendUrl = () => (process.env.BACKEND_URL || "http://localhost:5000").replace(/\/$/, "");
 const getFrontendUrl = () => (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
@@ -309,6 +309,10 @@ const handleMetaCallback = async (req, res) => {
     }
 };
 
+
+
+
+
 /**
  * GET /api/auth/accounts?productId=...
  * Lists all connected accounts for the authenticated user.
@@ -317,6 +321,12 @@ const listConnectedAccounts = async (req, res, next) => {
     try {
         const userId = req.user?._id;
         const { productId } = req.query;
+
+
+
+        // console.log("this is the userid", userId);
+        // console.log("this is the ", productId);
+
 
         // Privacy protection: unauthenticated requests never see any connected accounts!
         if (!userId) {
@@ -329,7 +339,11 @@ const listConnectedAccounts = async (req, res, next) => {
         };
 
         if (productId && mongoose.isValidObjectId(productId)) {
-            filter.productId = productId;
+            filter.$or = [
+                { productId: new mongoose.Types.ObjectId(productId) },
+                { productId: null },
+                { productId: { $exists: false } },
+            ];
         }
 
         const accounts = await SocialAccount.find(filter)
@@ -343,6 +357,8 @@ const listConnectedAccounts = async (req, res, next) => {
     }
 };
 
+
+
 /**
  * DELETE /api/auth/accounts/:id
  * Disconnects / revokes an account.
@@ -351,15 +367,38 @@ const disconnectAccount = async (req, res, next) => {
     try {
         const { id } = req.params;
         const userId = req.user?._id;
+        const { productId } = req.query;
+
+        // Support disconnecting by platform name (e.g. DELETE /api/auth/accounts/instagram)
+        const isPlatform = ["instagram", "facebook", "youtube", "threads", "twitter", "x"].includes(String(id || "").toLowerCase());
+        if (isPlatform) {
+            const platform = String(id).toLowerCase();
+            const filter = { platform, status: "connected" };
+            if (userId) filter.userId = userId;
+            if (productId && mongoose.isValidObjectId(productId)) {
+                filter.$or = [
+                    { productId: new mongoose.Types.ObjectId(productId) },
+                    { productId: null },
+                    { productId: { $exists: false } },
+                ];
+            }
+
+            const result = await SocialAccount.updateMany(filter, { $set: { status: "revoked" } });
+            return res.json({
+                success: true,
+                message: `${platform} account(s) disconnected successfully`,
+                modifiedCount: result.modifiedCount,
+            });
+        }
 
         if (!mongoose.isValidObjectId(id)) {
-            return res.status(400).json({ success: false, message: "Invalid account ID" });
+            return res.status(400).json({ success: false, message: "Invalid account ID or platform" });
         }
 
         const filter = { _id: id };
         if (userId) filter.userId = userId;
 
-        const updated = await SocialAccount.findOneAndUpdate(filter, { status: "revoked" }, { returnDocument: "after" });
+        const updated = await SocialAccount.findOneAndUpdate(filter, { $set: { status: "revoked" } }, { returnDocument: "after" });
         if (!updated) return res.status(404).json({ success: false, message: "Account not found or access denied" });
         return res.json({ success: true, message: "Account disconnected successfully" });
     } catch (err) {

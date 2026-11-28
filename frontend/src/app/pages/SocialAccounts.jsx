@@ -55,8 +55,9 @@ export default function SocialAccounts() {
     if (!window.confirm(`Are you sure you want to remove and disconnect ${accountName}?`)) return;
 
     try {
-      if (account?._id) {
-        await disconnectAccount(account._id);
+      const accountId = account?._id || targetPlatform;
+      if (accountId) {
+        await disconnectAccount(accountId, current?._id);
       }
       if (targetPlatform === "youtube") {
         try {
@@ -67,6 +68,13 @@ export default function SocialAccounts() {
       }
       toast(`Disconnected ${accountName} successfully`, "success");
       setConnect(null);
+      if (targetPlatform === "instagram") {
+        setIg({ state: "idle", data: null, user: null, id: null });
+      } else if (targetPlatform === "facebook") {
+        setFb({ state: "idle", data: null });
+      } else if (targetPlatform === "youtube") {
+        setYt({ state: "idle", data: null, account: null });
+      }
       await checkAll();
     } catch (err) {
       toast(`Failed to disconnect: ${err.message}`, "error");
@@ -97,7 +105,9 @@ export default function SocialAccounts() {
       }];
     }
     if (key === "instagram" && ig.state === "ok" && ig.data) {
+      const existing = oauthAccounts.find((o) => o.platform === "instagram" && o.status === "connected");
       return [{
+        _id: existing?._id || "instagram",
         platform: "instagram",
         name: ig.data?.profile?.name || (ig.user ? `@${ig.user}` : "Instagram Business"),
         username: ig.user || "",
@@ -109,7 +119,9 @@ export default function SocialAccounts() {
       }];
     }
     if (key === "facebook" && fb.state === "ok" && fb.data) {
+      const existing = oauthAccounts.find((o) => o.platform === "facebook" && o.status === "connected");
       return [{
+        _id: existing?._id || "facebook",
         platform: "facebook",
         name: fb.data?.profile?.name || "Facebook Page",
         username: fb.data?.profile?.username || "",
@@ -152,7 +164,12 @@ export default function SocialAccounts() {
       const r = await getInstagramAccount(current?._id);
       setIg({ state: "ok", user: r.data.profile.username, id: r.data.profile.id, data: r.data });
     } catch (e) {
-      setIg({ state: "error", msg: e.message });
+      const msg = e.message || "";
+      if (msg.toLowerCase().includes("no instagram account") || msg.toLowerCase().includes("not connected")) {
+        setIg({ state: "idle", data: null, user: null, id: null });
+      } else {
+        setIg({ state: "error", msg });
+      }
     }
   };
   const checkFb = async () => {
@@ -161,7 +178,12 @@ export default function SocialAccounts() {
       const r = await getFacebookAccount(current?._id);
       setFb({ state: "ok", data: r.data });
     } catch (e) {
-      setFb({ state: "error", msg: e.message });
+      const msg = e.message || "";
+      if (msg.toLowerCase().includes("no facebook") || msg.toLowerCase().includes("not connected")) {
+        setFb({ state: "idle", data: null });
+      } else {
+        setFb({ state: "error", msg });
+      }
     }
   };
   const checkYt = async () => {
