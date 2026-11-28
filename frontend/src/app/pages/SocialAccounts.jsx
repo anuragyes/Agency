@@ -1,10 +1,9 @@
-// Social accounts — Instagram, Facebook, and YouTube are LIVE; other channels are demo
+// Social accounts — Live API integration for Instagram, Facebook, and YouTube
 import { useEffect, useState } from "react";
 import Icon, { PlatformIcon } from "../ui/Icon";
-import { Btn, Card, DemoTag, LiveTag, Modal, PageHeader, Pill, Segmented, Spinner, Toggle, fmt, timeAgo, useToast } from "../ui/kit";
+import { Btn, Card, LiveTag, Modal, PageHeader, Pill, Segmented, Spinner, Toggle, fmt, timeAgo, useToast } from "../ui/kit";
 import IgPostCard from "../ui/IgPostCard";
 import { Sparkline } from "../ui/charts";
-import { ACCOUNTS } from "../mock";
 import {
   API_BASE,
   getFacebookAccount,
@@ -17,12 +16,24 @@ import {
 } from "../api";
 import { useWorkspace } from "../store";
 
+const PLATFORMS = [
+  { key: "instagram", name: "Instagram" },
+  { key: "facebook", name: "Facebook" },
+  { key: "youtube", name: "YouTube" },
+  { key: "threads", name: "Threads" },
+  { key: "x", name: "X (Twitter)" },
+  { key: "linkedin", name: "LinkedIn" },
+  { key: "tiktok", name: "TikTok" },
+  { key: "pinterest", name: "Pinterest" },
+  { key: "whatsapp", name: "WhatsApp Business" },
+];
+
 export default function SocialAccounts() {
   const toast = useToast();
   const { current } = useWorkspace();
   const [filter, setFilter] = useState("all");
   const [layout, setLayout] = useState("grid");
-  const [accts, setAccts] = useState(ACCOUNTS);
+  const [autopilotState, setAutopilotState] = useState({});
   const [ig, setIg] = useState({ state: "loading" });
   const [connect, setConnect] = useState(null);
   const [switchAccount, setSwitchAccount] = useState(false);
@@ -238,39 +249,51 @@ export default function SocialAccounts() {
     facebook: "Connect via Meta OAuth 2.0 or check backend credentials.",
     youtube: "Verify your channel handle or YOUTUBE_API_KEY in backend/.env.",
   };
-  const view = accts.map((a) => {
-    const oauthAcc = oauthAccounts.find((o) => o.platform === a.key && o.status === "connected");
-    const L = liveOf[a.key];
-    if (!L) return a;
-    const d = L.data;
+  const view = PLATFORMS.map((p) => {
+    const oauthAcc = oauthAccounts.find((o) => o.platform === p.key && o.status === "connected");
+    const L = liveOf[p.key];
+    const d = L?.data;
     const st = d?.stats;
-    const oauthHandle = oauthAcc?.username ? (a.key === "instagram" ? `@${oauthAcc.username}` : a.key === "youtube" ? (oauthAcc.username.startsWith("@") ? oauthAcc.username : `@${oauthAcc.username}`) : oauthAcc.name || `@${oauthAcc.username}`) : null;
-    const isConnected = L.state === "ok" || Boolean(oauthAcc && L.state !== "error");
 
-    let displayHandle = a.handle;
-    if (d) {
-      if (a.key === "instagram") displayHandle = ig.user ? `@${ig.user}` : a.handle;
-      else if (a.key === "facebook") displayHandle = d?.profile?.name || a.handle;
-      else if (a.key === "youtube") displayHandle = d?.profile?.username ? (d.profile.username.startsWith("@") ? d.profile.username : `@${d.profile.username}`) : d?.profile?.name || a.handle;
-    } else if (oauthHandle) {
-      displayHandle = oauthHandle;
+    let isConnected = false;
+    if (p.key === "instagram") {
+      isConnected = ig.state === "ok" || Boolean(oauthAcc && ig.state !== "error");
+    } else if (p.key === "facebook") {
+      isConnected = fb.state === "ok" || Boolean(oauthAcc && fb.state !== "error");
+    } else if (p.key === "youtube") {
+      isConnected = yt.state === "ok" || Boolean(oauthAcc && yt.state !== "error");
+    } else {
+      isConnected = Boolean(oauthAcc);
     }
 
+    let displayHandle = null;
+    if (d) {
+      if (p.key === "instagram") displayHandle = ig.user ? `@${ig.user}` : (d.profile?.username ? `@${d.profile.username}` : (oauthAcc?.username ? `@${oauthAcc.username}` : d.profile?.name || null));
+      else if (p.key === "facebook") displayHandle = d.profile?.name || oauthAcc?.name || null;
+      else if (p.key === "youtube") displayHandle = d.profile?.username ? (d.profile.username.startsWith("@") ? d.profile.username : `@${d.profile.username}`) : (oauthAcc?.username ? (oauthAcc.username.startsWith("@") ? oauthAcc.username : `@${oauthAcc.username}`) : d.profile?.name || null);
+    } else if (oauthAcc) {
+      displayHandle = oauthAcc.username ? (oauthAcc.username.startsWith("@") ? oauthAcc.username : `@${oauthAcc.username}`) : oauthAcc.name || null;
+    }
+
+    const followersCount = d?.profile?.followers ?? oauthAcc?.metadata?.followers ?? oauthAcc?.metadata?.subscribers;
+    const hasError = L?.state === "error";
+
     return {
-      ...a,
+      ...p,
       handle: displayHandle,
-      status: isConnected ? "connected" : L.state === "error" ? "reconnect" : a.status,
-      live: isConnected || L.state === "ok" || L.state === "error",
-      // real numbers when the API answered, "—" while loading / on error (never demo numbers)
-      followers: d ? fmt(d.profile.followers) : "—",
-      eng: st?.engagementRate != null ? `${st.engagementRate}%` : "—",
-      ppw: st ? st.postsPerWeek : "—",
-      spark: st?.engagementTrend?.length > 1 ? st.engagementTrend : a.spark,
+      status: isConnected ? "connected" : hasError ? "reconnect" : "available",
+      live: isConnected && (L?.state === "ok" || L?.state === "error"),
+      followers: isConnected && followersCount != null ? fmt(followersCount) : "—",
+      eng: isConnected && st?.engagementRate != null ? `${st.engagementRate}%` : "—",
+      ppw: isConnected && st?.postsPerWeek != null ? st.postsPerWeek : "—",
+      spark: isConnected && st?.engagementTrend?.length > 1 ? st.engagementTrend : [],
+      autopilot: Boolean(autopilotState[p.key]),
     };
   });
+
   const counts = { all: view.length, connected: view.filter((a) => a.status === "connected").length, attention: view.filter((a) => a.status === "reconnect").length, available: view.filter((a) => a.status === "available").length };
   const shown = view.filter((a) => filter === "all" || (filter === "connected" && a.status === "connected") || (filter === "attention" && a.status === "reconnect") || (filter === "available" && a.status === "available"));
-  const setAuto = (key, v) => setAccts((l) => l.map((a) => (a.key === key ? { ...a, autopilot: v } : a)));
+  const setAuto = (key, v) => setAutopilotState((prev) => ({ ...prev, [key]: v }));
 
   const activeConnectedList = connect && connect !== "pick" ? getConnectedListForPlatform(connect.key) : [];
   const isAlreadyAuthenticated = activeConnectedList.length > 0;
@@ -283,10 +306,26 @@ export default function SocialAccounts() {
       </PageHeader>
 
       <div className="sa-grid g-4">
-        <div className="sa-card sa-stat"><div className="sa-stat-top"><span className="sa-ic tone-violet"><Icon name="link" size={18} /></span>Connected channels</div><div className="sa-stat-value mt-s">{counts.connected}<span className="muted" style={{ fontSize: 18 }}> /10</span></div><div className="sa-meter mt-s" style={{ height: 6 }}><span style={{ width: `${counts.connected * 10}%`, background: "var(--sa-primary)" }} /></div></div>
-        <div className="sa-card sa-stat"><div className="sa-stat-top"><span className="sa-ic tone-green"><Icon name="users" size={18} /></span>Instagram followers</div><div className="sa-stat-value mt-s">{live ? Number(live.profile.followers || 0).toLocaleString() : "—"}</div><div className="small muted mt-s">{live ? <>following {fmt(live.profile.following)} · {fmt(live.profile.mediaCount)} posts</> : ig.state === "loading" ? "Loading…" : "Not available"}</div></div>
-        <div className="sa-card sa-stat"><div className="sa-stat-top"><span className="sa-ic tone-blue"><Icon name="heart" size={18} /></span>Instagram engagement</div><div className="sa-stat-value mt-s">{igStats?.engagementRate != null ? `${igStats.engagementRate}%` : "—"}</div><div className="small muted mt-s">{igStats ? <>avg {fmt(igStats.avgLikes)} likes · {fmt(igStats.avgComments)} comments / post</> : ig.state === "error" ? "Instagram token needs attention" : "Loading…"}</div></div>
-        <div className="sa-card sa-stat"><div className="sa-stat-top"><span className="sa-ic tone-amber"><Icon name="bot" size={18} /></span>On autopilot</div><div className="sa-stat-value mt-s">{view.filter((a) => a.autopilot).length} channels</div><div className="small muted mt-s">{view.filter((a) => a.status === "connected" && !a.autopilot).length} in approval mode</div></div>
+        <div className="sa-card sa-stat">
+          <div className="sa-stat-top"><span className="sa-ic tone-violet"><Icon name="link" size={18} /></span>Connected channels</div>
+          <div className="sa-stat-value mt-s">{counts.connected}<span className="muted" style={{ fontSize: 18 }}> /{PLATFORMS.length}</span></div>
+          <div className="sa-meter mt-s" style={{ height: 6 }}><span style={{ width: `${(counts.connected / PLATFORMS.length) * 100}%`, background: "var(--sa-primary)" }} /></div>
+        </div>
+        <div className="sa-card sa-stat">
+          <div className="sa-stat-top"><span className="sa-ic tone-green"><Icon name="users" size={18} /></span>Instagram followers</div>
+          <div className="sa-stat-value mt-s">{live ? Number(live.profile.followers || 0).toLocaleString() : "—"}</div>
+          <div className="small muted mt-s">{live ? <>following {fmt(live.profile.following)} · {fmt(live.profile.mediaCount)} posts</> : ig.state === "loading" ? "Loading…" : "Not connected"}</div>
+        </div>
+        <div className="sa-card sa-stat">
+          <div className="sa-stat-top"><span className="sa-ic tone-blue"><Icon name="heart" size={18} /></span>Instagram engagement</div>
+          <div className="sa-stat-value mt-s">{igStats?.engagementRate != null ? `${igStats.engagementRate}%` : "—"}</div>
+          <div className="small muted mt-s">{igStats ? <>avg {fmt(igStats.avgLikes)} likes · {fmt(igStats.avgComments)} comments / post</> : ig.state === "error" ? "Instagram token needs attention" : ig.state === "loading" ? "Loading…" : "Not connected"}</div>
+        </div>
+        <div className="sa-card sa-stat">
+          <div className="sa-stat-top"><span className="sa-ic tone-amber"><Icon name="bot" size={18} /></span>On autopilot</div>
+          <div className="sa-stat-value mt-s">{view.filter((a) => a.status === "connected" && a.autopilot).length} channels</div>
+          <div className="small muted mt-s">{view.filter((a) => a.status === "connected" && !a.autopilot).length} in approval mode</div>
+        </div>
       </div>
 
       <div className="row between wrap mt">
@@ -304,7 +343,7 @@ export default function SocialAccounts() {
         ) : (
           <div key={a.key} className="sa-card">
             <div className="row between">
-              <div className="row"><PlatformIcon platform={a.key} size={50} radius={14} /><div><b className="strong" style={{ fontSize: 17 }}>{a.name}</b><div className="small muted">{a.handle}</div></div></div>
+              <div className="row"><PlatformIcon platform={a.key} size={50} radius={14} /><div><b className="strong" style={{ fontSize: 17 }}>{a.name}</b><div className="small muted">{a.handle || "Connected"}</div></div></div>
               {a.live && liveOf[a.key]?.state === "loading" ? <Spinner /> : a.status === "connected" ? <Pill tone="green" icon="checkCircle">{a.live ? "Live API" : "Connected"}</Pill> : <Pill tone="amber" icon="clock">Reconnect</Pill>}
             </div>
             <div className="sa-kv mt">
@@ -314,7 +353,9 @@ export default function SocialAccounts() {
             </div>
             <div className="row between mt">
               <span className="row"><Toggle checked={a.autopilot} onChange={(v) => setAuto(a.key, v)} label={`${a.name} autopilot`} /><b className="strong">{a.autopilot ? "Autopilot" : "Approval mode"}</b></span>
-              <Sparkline data={a.spark} color={a.status === "reconnect" ? "#f59e0b" : "#10b981"} width={150} height={40} />
+              {a.spark && a.spark.length > 1 && (
+                <Sparkline data={a.spark} color={a.status === "reconnect" ? "#f59e0b" : "#10b981"} width={150} height={40} />
+              )}
             </div>
             <div className="row between mt" style={{ borderTop: "1px solid var(--sa-border)", paddingTop: 10 }}>
               <button
@@ -327,17 +368,8 @@ export default function SocialAccounts() {
               </button>
             </div>
             {a.live && liveOf[a.key]?.state === "error" && <p className="small red" style={{ marginBottom: 0 }}>{liveOf[a.key].msg} {ENV_HINT[a.key]} <button type="button" className="sa-link" onClick={a.key === "facebook" ? checkFb : check}>Retry</button></p>}
-            {!a.live && <div style={{ marginTop: 10 }}><DemoTag title="Stats are sample data until this channel's API is connected" /></div>}
           </div>
         ))}
-      </div>
-
-
-
-      <div className="sa-banner mt">
-        <span className="sa-banner-ic"><Icon name="bulb" size={22} /></span>
-        <div className="sa-banner-body"><h4>Your audience overlaps 64% with Threads users</h4><p>Connecting Threads could add ~12K reach per week with repurposed X content.</p></div>
-        <Btn variant="primary" onClick={() => setConnect(ACCOUNTS.find((x) => x.key === "threads"))}>Connect Threads</Btn>
       </div>
 
       <Modal
@@ -353,7 +385,7 @@ export default function SocialAccounts() {
       >
         {connect === "pick" ? (
           <div className="sa-grid g-3" style={{ gap: 10 }}>
-            {ACCOUNTS.map((a) => {
+            {PLATFORMS.map((a) => {
               const isConn = getConnectedListForPlatform(a.key).length > 0;
               return (
                 <button
