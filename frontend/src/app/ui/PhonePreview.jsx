@@ -125,7 +125,11 @@ export default function PhonePreview({ post, content = {}, view = "feed", media 
   const name = (post.productProfile?.name || "sociva.brand").toLowerCase().replace(/\s+/g, "");
   const first = media[0] || (post.video?.url ? { type: "video", url: post.video.url } : null) || (post.thumbnail?.url ? { type: "image", url: post.thumbnail.url } : null);
   const slides = content.carousel?.slides || [];
-  const caption = [content.caption, (content.hashtags || []).join(" ")].filter(Boolean).join("\n\n");
+  const caption = [
+    content.caption,
+    (content.mentions || []).join(" "),
+    (content.hashtags || []).join(" "),
+  ].filter(Boolean).join("\n\n");
 
   /* ── Dedicated Native YouTube Player Preview ── */
   if (platform === "youtube") {

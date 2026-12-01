@@ -6,7 +6,8 @@
 
 // The user picks up to 6 real hashtags in the Content Editor (Instagram's own guidance is max 5 since Dec 2025)
 const MAX_HASHTAGS = 6;
-const CAPTION_LIMIT = 2200;            // Instagram hard limit (caption + hashtags)
+const MAX_MENTIONS = 20;
+const CAPTION_LIMIT = 2200;            // Instagram hard limit (caption + mentions + hashtags)
 const CONTENT_TYPES = ["image", "reel", "carousel"];
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -43,11 +44,25 @@ const cleanHashtags = (tags) => {
         .slice(0, MAX_HASHTAGS);
 };
 
-/** Caption that actually gets posted: caption text + blank line + hashtags */
+/** "@Nike", "nike", "  @Nike Running " -> "@nike" / "@nikerunning" ; removes duplicates ; max MAX_MENTIONS (20) */
+const cleanMentions = (mentions) => {
+    const seen = new Set();
+    return arr(mentions)
+        .map((m) => {
+            const raw = typeof m === "string" ? m : m?.username || m?.handle || "";
+            const handle = String(raw).trim().replace(/^@+/, "").replace(/\s+/g, "").replace(/[^a-zA-Z0-9._]/g, "").slice(0, 30);
+            return handle ? `@${handle}` : "";
+        })
+        .filter((m) => m.length > 1 && !seen.has(m.toLowerCase()) && seen.add(m.toLowerCase()))
+        .slice(0, MAX_MENTIONS);
+};
+
+/** Caption that actually gets posted: caption text + blank line + @mentions + blank line + hashtags */
 const buildFinalCaption = (content) => {
     const caption = cleanText(content?.caption);
+    const mentions = cleanMentions(content?.mentions).join(" ");
     const tags = cleanHashtags(content?.hashtags).join(" ");
-    return [caption, tags].filter(Boolean).join("\n\n");
+    return [caption, mentions, tags].filter(Boolean).join("\n\n");
 };
 
 const normalizeInstagramPost = (raw, contentType) => {
@@ -68,6 +83,7 @@ const normalizeInstagramPost = (raw, contentType) => {
         hook: cleanText(p.hook),
         caption,
         hashtags: cleanHashtags([...arr(p.hashtags), ...inCaption]),
+        mentions: cleanMentions(p.mentions),
         // "" = written by the AI | "instagram_api" = picked from real Instagram data | "user" = typed by hand
         hashtagSource: str(p.hashtagSource),
         keywords: arr(p.keywords).map(str).filter(Boolean),
@@ -134,6 +150,9 @@ const validateInstagramPost = (post) => {
         const n = (post.carousel?.slides || []).length;
         if (n < 2 || n > 10) errors.push("carousel.slides must have 2–10 slides");
     }
+    if ((post.mentions || []).length > MAX_MENTIONS) {
+        errors.push(`mentions can have at most ${MAX_MENTIONS} accounts`);
+    }
 
     return { valid: errors.length === 0, errors };
 };
@@ -143,8 +162,10 @@ module.exports = {
     validateInstagramPost,
     buildFinalCaption,
     cleanHashtags,
+    cleanMentions,
     cleanText,
     CONTENT_TYPES,
     MAX_HASHTAGS,
+    MAX_MENTIONS,
     CAPTION_LIMIT,
 };

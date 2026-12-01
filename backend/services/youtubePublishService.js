@@ -63,6 +63,16 @@ const buildYouTubeDescription = (content = {}) => {
         });
     }
 
+    // Append Mentions if available
+    if (Array.isArray(content.mentions) && content.mentions.length > 0) {
+        const mentionsStr = content.mentions
+            .slice(0, 20)
+            .map((m) => (String(m).startsWith("@") ? String(m).trim() : `@${String(m).trim()}`))
+            .filter((m) => m.length > 1)
+            .join(" ");
+        if (mentionsStr) parts.push(mentionsStr);
+    }
+
     // Append Tags / Hashtags
     if (Array.isArray(content.tags) && content.tags.length > 0) {
         const hashTags = content.tags

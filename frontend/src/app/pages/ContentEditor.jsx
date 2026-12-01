@@ -19,6 +19,7 @@ import ImageGenerator from "../ui/ImageGenerator";
 import YouTubeThumbnailModal from "../ui/YouTubeThumbnailModal";
 import PhonePreview from "../ui/PhonePreview";
 import ScheduleFields from "../ui/ScheduleFields";
+import MentionAccountsBox from "../ui/MentionAccountsBox";
 import { useWorkspace } from "../store";
 import { postApi, searchHashtags } from "../api";
 import { getMediaStorage } from "../../api/imageGenApi";
@@ -681,6 +682,16 @@ function Editor({ id, platform }) {
                     </select>
                   </div>
                 </div>
+
+                <MentionAccountsBox
+                  platform="youtube"
+                  productId={post.productId}
+                  productProfile={post.productProfile}
+                  content={content}
+                  brief={post.brief}
+                  disabled={locked}
+                  onChangeMentions={(mentions) => set({ mentions })}
+                />
               </div>
             ) : (
               <>
@@ -780,6 +791,18 @@ function Editor({ id, platform }) {
                 <div className="sa-grid g-2 mt">
                   <Field label="Call to action"><input className="sa-input" value={content.callToAction || ""} disabled={locked} onChange={(e) => set({ callToAction: e.target.value })} /></Field>
                   <Field label="Alt text" hint="Describes the image for screen readers"><input className="sa-input" value={content.altText || ""} disabled={locked} onChange={(e) => set({ altText: e.target.value })} placeholder="e.g. Purple slide reading “Client reports in 1 click”" /></Field>
+                </div>
+
+                <div className="mt">
+                  <MentionAccountsBox
+                    platform={platform}
+                    productId={post.productId}
+                    productProfile={post.productProfile}
+                    content={content}
+                    brief={post.brief}
+                    disabled={locked}
+                    onChangeMentions={(mentions) => set({ mentions })}
+                  />
                 </div>
               </>
             )}

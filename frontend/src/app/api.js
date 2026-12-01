@@ -222,6 +222,10 @@ export const STUDIO_PLATFORMS = [
 export const createBrief = ({ productId, userPrompt }) =>
   call("/api/content/brief", { method: "POST", body: { productId, userPrompt } });
 
+/** Pre-approve AI mention finder -> suggests ~5 platform-specific accounts/pages to tag */
+export const suggestMentions = (payload) =>
+  call("/api/content/mentions/suggest", { method: "POST", body: payload });
+
 /** Make Your Project: name, description, and websiteUrl -> AI crawls website + builds RAG Markdown knowledge */
 export const createProject = ({ name, description, websiteUrl }) =>
   call("/api/products", { method: "POST", body: { name, description, websiteUrl } }).then((r) => r.data);

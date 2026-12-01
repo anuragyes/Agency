@@ -10,6 +10,7 @@ const { cleanText, cleanHashtags: cleanIgHashtags } = require("../instagram/Inst
 
 const CONTENT_TYPES = ["text", "image", "carousel", "reel"];
 const MAX_HASHTAGS = 5;
+const MAX_MENTIONS = 20;
 const CAPTION_LIMIT = 5000; // Facebook allows ~63k, but long posts get "See more" after ~3 lines — keep it sane
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -20,11 +21,24 @@ const cleanLink = (v) => {
     return /^https?:\/\/[^\s]+\.[^\s]+$/i.test(s) ? s : "";
 };
 
-/** Message that actually gets posted: caption + blank line + hashtags (if any) */
+const cleanFacebookMentions = (mentions) => {
+    const seen = new Set();
+    return arr(mentions)
+        .map((m) => {
+            const raw = typeof m === "string" ? m : m?.username || m?.handle || m?.name || "";
+            const cleaned = String(raw).trim().replace(/^@+/, "").replace(/\s+/g, " ").replace(/[^\p{L}\p{N}._\- ]/gu, "").trim().slice(0, 60);
+            return cleaned ? `@${cleaned}` : "";
+        })
+        .filter((m) => m.length > 1 && !seen.has(m.toLowerCase()) && seen.add(m.toLowerCase()))
+        .slice(0, MAX_MENTIONS);
+};
+
+/** Message that actually gets posted: caption + blank line + @mentions + blank line + hashtags (if any) */
 const buildFacebookMessage = (content) => {
     const caption = cleanText(content?.caption);
+    const mentions = cleanFacebookMentions(content?.mentions).join(" ");
     const tags = cleanHashtags(content?.hashtags).join(" ");
-    return [caption, tags].filter(Boolean).join("\n\n");
+    return [caption, mentions, tags].filter(Boolean).join("\n\n");
 };
 
 /** formatHint / any format word -> Facebook content type */
@@ -53,6 +67,7 @@ const normalizeFacebookPost = (raw, contentType) => {
         hook: cleanText(p.hook),
         caption,
         hashtags: cleanHashtags([...arr(p.hashtags), ...inCaption]),
+        mentions: cleanFacebookMentions(p.mentions),
         // "" = written by the AI | "facebook_page" = from your Page's real posts | "user" = typed by hand
         hashtagSource: str(p.hashtagSource),
         keywords: arr(p.keywords).map(str).filter(Boolean),
@@ -116,6 +131,9 @@ const validateFacebookPost = (post) => {
         const n = (post.carousel?.slides || []).length;
         if (n < 2 || n > 10) errors.push("carousel.slides must have 2–10 photos");
     }
+    if ((post.mentions || []).length > MAX_MENTIONS) {
+        errors.push(`max ${MAX_MENTIONS} mentions on Facebook`);
+    }
     return { valid: errors.length === 0, errors };
 };
 
@@ -125,8 +143,10 @@ module.exports = {
     buildFacebookMessage,
     facebookFormat,
     cleanHashtags,
+    cleanFacebookMentions,
     cleanText,
     CONTENT_TYPES,
     MAX_HASHTAGS,
+    MAX_MENTIONS,
     CAPTION_LIMIT,
 };

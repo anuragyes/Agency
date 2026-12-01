@@ -6,6 +6,7 @@
 const mongoose = require("mongoose");
 const Product = require("../models/Product.js");
 const generateContentBrief = require("../ai/contentBrief/ContentBriefAgent.js");
+const { suggestMentions: findMentionSuggestions } = require("../ai/contentBrief/MentionSuggestionAgent.js");
 const ragService = require("../services/ragService.js");
 const { PLATFORM_SPECS, PLATFORMS } = require("../ai/contentBrief/PlatformBriefSpecs.js");
 
@@ -67,4 +68,41 @@ const createBrief = async (req, res, next) => {
     }
 };
 
-module.exports = { listPlatforms, createBrief };
+const suggestMentions = async (req, res, next) => {
+    try {
+        const {
+            platform = "instagram",
+            productId,
+            productProfile: profileInBody,
+            caption = "",
+            hook = "",
+            brief = null,
+            userPrompt = "",
+            exclude = [],
+        } = req.body || {};
+
+        let productProfile = profileInBody && typeof profileInBody === "object" ? profileInBody : {};
+        if (productId && mongoose.isValidObjectId(productId)) {
+            const product = await Product.findById(productId).select("aiProfile").lean();
+            if (product?.aiProfile) productProfile = product.aiProfile;
+        }
+
+        const data = await findMentionSuggestions({
+            platform,
+            productId,
+            productProfile,
+            caption,
+            hook,
+            brief,
+            userPrompt,
+            exclude,
+            userId: req.user?._id,
+        });
+
+        return res.json({ success: true, data });
+    } catch (err) {
+        next(err);
+    }
+};
+
+module.exports = { listPlatforms, createBrief, suggestMentions };

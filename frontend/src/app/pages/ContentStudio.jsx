@@ -22,6 +22,7 @@ import ProjectSelectorHub from "../ui/ProjectSelectorHub";
 import CreateProjectModal from "../ui/CreateProjectModal";
 import BrandKnowledgeModal from "../ui/BrandKnowledgeModal";
 import WeeklyPlannerView from "../ui/WeeklyPlannerView";
+import MentionAccountsBox from "../ui/MentionAccountsBox";
 import { useWorkspace } from "../store";
 import {
   STUDIO_PLATFORMS,
@@ -1579,6 +1580,18 @@ export default function ContentStudio() {
                   </div>
                 </div>
 
+                {/* Mention Channels / Accounts (Before Approve) */}
+                <MentionAccountsBox
+                  platform={platform.key}
+                  productId={pid}
+                  productProfile={current?.aiProfile}
+                  content={content}
+                  brief={flow.brief}
+                  userPrompt={flow.prompt}
+                  disabled={activePost.status === "published"}
+                  onChangeMentions={(mentions) => updateContent({ mentions })}
+                />
+
                 {/* Action Bar: Save, Approve, Publish, Schedule */}
                 <div className="sa-step-foot" style={{ marginTop: 8 }}>
                   <Btn
@@ -1783,6 +1796,18 @@ export default function ContentStudio() {
                   </div>
                 </div>
               )}
+
+              {/* Mention Accounts / Pages (Before Approve & Publish) */}
+              <MentionAccountsBox
+                platform={platform.key}
+                productId={pid}
+                productProfile={current?.aiProfile}
+                content={content}
+                brief={flow.brief}
+                userPrompt={flow.prompt}
+                disabled={activePost.status === "published"}
+                onChangeMentions={(mentions) => updateContent({ mentions })}
+              />
 
               {/* Action Bar: Save, Approve, Publish, Schedule */}
               <div className="sa-step-foot" style={{ marginTop: 8 }}>
