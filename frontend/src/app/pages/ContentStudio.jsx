@@ -118,6 +118,7 @@ export default function ContentStudio() {
 
   const [flow, setFlowState] = useState(() => ({ ...EMPTY, ...(readStudioFlow(pid) || {}) }));
   const [busy, setBusy] = useState(""); // "pipeline" | "revise" | "approve" | "publish" | "schedule" | "upload"
+  const [uploadingFile, setUploadingFile] = useState(null);
   const [pipelineStage, setPipelineStage] = useState(0); // 1: optimize, 2: brief, 3: research, 4: post
   const [genOpen, setGenOpen] = useState(false);
   const [view, setView] = useState("feed");
@@ -434,6 +435,7 @@ export default function ContentStudio() {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (!f) return;
+    setUploadingFile({ name: f.name, type: f.type, size: f.size });
     setBusy("upload");
     try {
       const api = postApi(platform.key);
@@ -464,6 +466,7 @@ export default function ContentStudio() {
       toast(er.message, "error");
     } finally {
       setBusy("");
+      setUploadingFile(null);
     }
   };
 
@@ -1011,14 +1014,58 @@ export default function ContentStudio() {
             {/* Machine Upload Panel (Step 1 Device Upload) */}
             {flow.mediaMode === "machine" && (
               <div style={{ background: "var(--sa-bg)", border: "1.5px dashed var(--sa-border)", borderRadius: 16, padding: "16px 20px" }}>
-                {flow.preparedMedia?.length > 0 ? (
+                {busy === "upload" ? (
                   <div className="row wrap between" style={{ gap: 14, alignItems: "center" }}>
                     <div className="row" style={{ gap: 14, alignItems: "center" }}>
-                      <img
-                        src={flow.preparedMedia[0].url}
-                        alt="Uploaded Preview"
-                        style={{ width: 72, height: 72, borderRadius: 12, objectFit: "cover", border: "2px solid #fff", boxShadow: "0 2px 8px rgba(0,0,0,0.08)" }}
-                      />
+                      <div
+                        style={{
+                          width: 56,
+                          height: 56,
+                          borderRadius: 12,
+                          background: "rgba(91, 76, 246, 0.08)",
+                          color: "var(--sa-primary)",
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Spinner size={22} />
+                      </div>
+                      <div>
+                        <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                          <span className="strong" style={{ fontSize: 14.5 }}>
+                            Uploading {uploadingFile?.type?.startsWith("video/") ? "video" : "image"} from device...
+                          </span>
+                          <Pill tone="violet">Uploading</Pill>
+                        </div>
+                        <p className="small muted" style={{ margin: "4px 0 0" }}>
+                          {uploadingFile?.name ? `${uploadingFile.name}` : "Your file"}
+                          {uploadingFile?.size ? ` (${(uploadingFile.size / (1024 * 1024)).toFixed(1)} MB)` : ""}
+                          {" "}is being uploaded. Please wait…
+                        </p>
+                      </div>
+                    </div>
+                    <Btn variant="outline" loading disabled>
+                      Uploading...
+                    </Btn>
+                  </div>
+                ) : flow.preparedMedia?.length > 0 ? (
+                  <div className="row wrap between" style={{ gap: 14, alignItems: "center" }}>
+                    <div className="row" style={{ gap: 14, alignItems: "center" }}>
+                      {flow.preparedMedia[0].type === "video" || flow.preparedMedia[0].mimeType?.startsWith("video/") ? (
+                        <video
+                          src={flow.preparedMedia[0].url}
+                          muted
+                          playsInline
+                          style={{ width: 72, height: 72, borderRadius: 12, objectFit: "cover", border: "2px solid #fff", boxShadow: "0 2px 8px rgba(0,0,0,0.08)", background: "#000" }}
+                        />
+                      ) : (
+                        <img
+                          src={flow.preparedMedia[0].url}
+                          alt="Uploaded Preview"
+                          style={{ width: 72, height: 72, borderRadius: 12, objectFit: "cover", border: "2px solid #fff", boxShadow: "0 2px 8px rgba(0,0,0,0.08)" }}
+                        />
+                      )}
                       <div>
                         <div className="row" style={{ gap: 6, alignItems: "center" }}>
                           <span className="strong" style={{ fontSize: 14 }}>Local Device File Ready</span>
@@ -1034,6 +1081,7 @@ export default function ContentStudio() {
                         size="sm"
                         variant="outline"
                         icon="upload"
+                        loading={busy === "upload"}
                         onClick={() => fileInputRef.current?.click()}
                       >
                         Change File
@@ -1041,6 +1089,7 @@ export default function ContentStudio() {
                       <Btn
                         size="sm"
                         variant="ghost"
+                        disabled={busy === "upload"}
                         onClick={() => setFlow({ preparedMedia: [] })}
                       >
                         Remove
@@ -1058,6 +1107,7 @@ export default function ContentStudio() {
                     <Btn
                       variant="outline"
                       icon="upload"
+                      loading={busy === "upload"}
                       onClick={() => fileInputRef.current?.click()}
                     >
                       Select File from Device
@@ -1089,11 +1139,13 @@ export default function ContentStudio() {
             <span className="small muted">
               {offline
                 ? "The backend is offline — please ensure server is running."
-                : flow.prompt.trim().length === 0
-                  ? "Prompt is required — click Generate or enter your concept above."
-                  : flow.prompt.trim().length < 10
-                    ? `Write at least 10 characters to generate post (${flow.prompt.trim().length}/10).`
-                    : "Next: AI optimizes prompt, runs platform research, and drafts the post automatically."}
+                : busy === "upload"
+                  ? "Uploading your file — please wait until the upload finishes."
+                  : flow.prompt.trim().length === 0
+                    ? "Prompt is required — click Generate or enter your concept above."
+                    : flow.prompt.trim().length < 10
+                      ? `Write at least 10 characters to generate post (${flow.prompt.trim().length}/10).`
+                      : "Next: AI optimizes prompt, runs platform research, and drafts the post automatically."}
             </span>
 
             <Btn
@@ -1103,7 +1155,7 @@ export default function ContentStudio() {
               size="lg"
               onClick={handleGenerateClick}
               loading={busy === "pipeline"}
-              disabled={offline}
+              disabled={offline || busy === "upload"}
             >
               Generate Post with AI
             </Btn>
@@ -1410,7 +1462,7 @@ export default function ContentStudio() {
                           <Btn size="sm" variant="outline" icon="sparkles" onClick={() => setGenOpen(true)}>
                             Change AI
                           </Btn>
-                          <Btn size="sm" variant="ghost" icon="upload" onClick={() => fileInputRef.current?.click()}>
+                          <Btn size="sm" variant="ghost" icon="upload" loading={busy === "upload"} onClick={() => fileInputRef.current?.click()}>
                             Upload
                           </Btn>
                         </div>
@@ -1426,7 +1478,7 @@ export default function ContentStudio() {
                           <Btn size="sm" variant="grad" icon="sparkles" onClick={() => setGenOpen(true)}>
                             Generate AI Art
                           </Btn>
-                          <Btn size="sm" variant="outline" icon="upload" onClick={() => fileInputRef.current?.click()}>
+                          <Btn size="sm" variant="outline" icon="upload" loading={busy === "upload"} onClick={() => fileInputRef.current?.click()}>
                             Upload Image
                           </Btn>
                         </div>
