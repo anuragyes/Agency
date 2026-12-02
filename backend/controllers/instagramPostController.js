@@ -44,8 +44,8 @@ const { publishToInstagram, publishStoryToInstagram, checkMedia, checkStoryMedia
 const { getAccountCredentials } = require("../services/tokenService.js");
 const { getPastPostPerformanceLearnings } = require("../services/postPerformanceLearningsService.js");
 
-/** Where the user wants it: the feed (post / reel / carousel) or their Story */
-const PLACEMENTS = ["feed", "story"];
+/** Where the user wants it: the feed, their Story, or both */
+const PLACEMENTS = ["feed", "story", "both"];
 
 /**
  * Files uploaded while PUBLIC_BASE_URL was not set got a localhost url Instagram can't download.
@@ -70,7 +70,11 @@ const refreshMediaUrls = (doc) => {
 
 /** What the user must do before publishing -> { message, fix } | null  (fix: "public_url" | "media") */
 const mediaBlocker = (doc, placement) => {
-    const problem = placement === "story" ? checkStoryMedia(doc.media) : checkMedia(doc.contentType, doc.media);
+    const problem = placement === "story"
+        ? checkStoryMedia(doc.media)
+        : placement === "both"
+            ? (checkMedia(doc.contentType, doc.media) || checkStoryMedia(doc.media))
+            : checkMedia(doc.contentType, doc.media);
     if (!problem) return null;
     return { message: problem, fix: /localhost/i.test(problem) ? "public_url" : "media" };
 };
@@ -468,7 +472,11 @@ const approvePost = async (req, res, next) => {
 
         const placement = placementOf(req.body);
         const blocker = mediaBlocker(doc, placement);
-        const where = placement === "story" ? "your Instagram Story" : "your Instagram feed";
+        const where = placement === "story"
+            ? "your Instagram Story"
+            : placement === "both"
+                ? "your Instagram feed & Story"
+                : "your Instagram feed";
         return res.json({
             success: true,
             data: view(doc),
@@ -484,7 +492,7 @@ const approvePost = async (req, res, next) => {
                 }
                 : keepSchedule
                     ? { message: "Approved! It stays scheduled — keep the date & time, change it, or upload it now.", actions: ["schedule", "publish", "not_now"], askToPublish: true, placement: doc.scheduledPlacement || placement, scheduledAt: doc.scheduledAt }
-                    : { message: `Approved! Can I upload this ${placement === "story" ? "story" : doc.contentType} to ${where} now — or schedule it for later?`, actions: ["publish", "schedule", "not_now"], askToPublish: true, placement },
+                    : { message: `Approved! Can I upload this ${placement === "story" ? "story" : placement === "both" ? "post & story" : doc.contentType} to ${where} now — or schedule it for later?`, actions: ["publish", "schedule", "not_now"], askToPublish: true, placement },
         });
     } catch (err) {
         next(err);
@@ -495,6 +503,7 @@ const approvePost = async (req, res, next) => {
 const publishNow = async (doc, placement) => {
     doc.status = "publishing";
     doc.set("instagram.error", undefined);
+    doc.set("instagram.storyError", undefined);
     doc.set("instagram.placement", placement);
     await doc.save();
 
@@ -504,15 +513,19 @@ const publishNow = async (doc, placement) => {
         platform: "instagram",
     });
 
-    // Story -> media_type=STORIES (first image/video, no caption) | Feed -> image / reel / carousel with caption
-    const result = placement === "story"
-        ? await publishStoryToInstagram({
+    // Story -> media_type=STORIES (first image/video, no caption) | Feed -> image / reel / carousel with caption | Both -> Feed + Story
+    let result;
+    if (placement === "story") {
+        result = await publishStoryToInstagram({
             media: doc.media,
             customToken: creds?.accessToken,
             customIgUserId: creds?.accountId,
             customUsername: creds?.username,
-        })
-        : await publishToInstagram({
+        });
+        doc.status = "published";
+        doc.instagram = { mediaId: result.mediaId, containerId: result.containerId, permalink: result.permalink, placement, publishedAt: new Date() };
+    } else if (placement === "both") {
+        const feedResult = await publishToInstagram({
             contentType: doc.contentType,
             caption: buildFinalCaption(doc.content),
             media: doc.media,
@@ -521,9 +534,45 @@ const publishNow = async (doc, placement) => {
             customIgUserId: creds?.accountId,
             customUsername: creds?.username,
         });
+        let storyResult = null;
+        let storyError = null;
+        try {
+            storyResult = await publishStoryToInstagram({
+                media: doc.media,
+                customToken: creds?.accessToken,
+                customIgUserId: creds?.accountId,
+                customUsername: creds?.username,
+            });
+        } catch (err) {
+            storyError = err.message;
+            console.warn("[InstagramPublish] Feed succeeded, Story failed during 'both' publish:", err.message);
+        }
+        result = { ...feedResult, storyMediaId: storyResult?.mediaId, storyPermalink: storyResult?.permalink, storyError };
+        doc.status = "published";
+        doc.instagram = {
+            mediaId: feedResult.mediaId,
+            containerId: feedResult.containerId,
+            permalink: feedResult.permalink,
+            storyMediaId: storyResult?.mediaId,
+            storyPermalink: storyResult?.permalink,
+            storyError: storyError || undefined,
+            placement,
+            publishedAt: new Date(),
+        };
+    } else {
+        result = await publishToInstagram({
+            contentType: doc.contentType,
+            caption: buildFinalCaption(doc.content),
+            media: doc.media,
+            coverUrl: doc.coverUrl,
+            customToken: creds?.accessToken,
+            customIgUserId: creds?.accountId,
+            customUsername: creds?.username,
+        });
+        doc.status = "published";
+        doc.instagram = { mediaId: result.mediaId, containerId: result.containerId, permalink: result.permalink, placement, publishedAt: new Date() };
+    }
 
-    doc.status = "published";
-    doc.instagram = { mediaId: result.mediaId, containerId: result.containerId, permalink: result.permalink, placement, publishedAt: new Date() };
     await doc.save();
     return result;
 };
@@ -559,8 +608,13 @@ const publishPost = async (req, res, next) => {
             assistant: {
                 message: placement === "story"
                     ? `Posted to @${result.username || "your account"}'s Story 🎉 (visible for 24 hours)`
-                    : `Published to @${result.username || "your account"} 🎉`,
+                    : placement === "both"
+                        ? (result.storyError
+                            ? `Published to @${result.username || "your account"}'s Feed 🎉 (Note: Story upload failed: ${result.storyError})`
+                            : `Published to @${result.username || "your account"}'s Feed & Story 🎉`)
+                        : `Published to @${result.username || "your account"} 🎉`,
                 permalink: result.permalink,
+                storyPermalink: result.storyPermalink,
                 placement,
             },
         });

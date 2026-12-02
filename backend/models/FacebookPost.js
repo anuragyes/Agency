@@ -33,7 +33,7 @@ const FacebookPostSchema = new mongoose.Schema(
         // "Schedule for later" (Editor -> Approve -> pick date & time): services/postScheduler.js publishes the
         // post by itself when this time comes. status "scheduled" = approved + waiting for scheduledAt.
         scheduledAt: { type: Date, index: true },
-        scheduledPlacement: { type: String, enum: ["feed", "story"] }, // where it goes at that time
+        scheduledPlacement: { type: String, enum: ["feed", "story", "both"] }, // where it goes at that time
 
         content: { type: Object, required: true }, // see FacebookPostValidator.normalizeFacebookPost
         media: { type: [MediaSchema], default: [] },
@@ -51,7 +51,10 @@ const FacebookPostSchema = new mongoose.Schema(
             postId: String,
             mediaId: String,
             permalink: String,
-            placement: { type: String, enum: ["feed", "story"], default: "feed" },
+            storyMediaId: String,
+            storyPermalink: String,
+            storyError: String,
+            placement: { type: String, enum: ["feed", "story", "both"], default: "feed" },
             processing: Boolean,                   // reel still being processed by Facebook when we returned
             publishedAt: Date,
             error: String,

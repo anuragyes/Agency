@@ -27,7 +27,7 @@ export const PLATFORM_META = {
     maxTags: 6, minTags: 1, captionLimit: 2200, liveHashtagSearch: true, grid: true,
     accept: "image/jpeg,video/mp4,video/quicktime", mimes: ["image/jpeg", "video/mp4", "video/quicktime"],
     mediaHint: "Add JPEG / MP4", badFile: "Use a JPEG image or an MP4/MOV video — Instagram's API doesn't accept PNG/WebP.",
-    where: { feed: "Instagram feed", story: "Instagram Story" },
+    where: { feed: "Instagram feed", story: "Instagram Story", both: "Instagram feed & Story" },
   },
   facebook: {
     label: "Facebook",
@@ -35,7 +35,7 @@ export const PLATFORM_META = {
     maxTags: 5, minTags: 0, captionLimit: 5000, liveHashtagSearch: false, grid: false,
     accept: "image/jpeg,image/png,video/mp4,video/quicktime", mimes: ["image/jpeg", "image/png", "video/mp4", "video/quicktime"],
     mediaHint: "Add JPEG / PNG / MP4", badFile: "Use a JPEG or PNG image, or an MP4/MOV video.",
-    where: { feed: "Facebook Page", story: "Facebook Page Story" },
+    where: { feed: "Facebook Page", story: "Facebook Page Story", both: "Facebook Page & Story" },
   },
   youtube: {
     label: "YouTube",

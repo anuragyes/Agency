@@ -42,16 +42,21 @@ function publishBlocker(platform, contentType, placement, media = [], cloud = fa
   const images = media.filter((m) => m.type === "image").length;
   const videos = media.filter((m) => m.type === "video").length;
   const name = PLATFORM_META[platform]?.label || "Instagram";
-  if (placement === "story") {
-    if (!media.length) return { fix: "media", text: `Add 1 image (${platform === "facebook" ? "JPEG/PNG" : "JPEG"}) or 1 video for the Story.` };
-  } else if (platform === "facebook") {
-    if (contentType === "text" && media.length) return { fix: "media", text: "A text post has no photo or video — remove the media, or switch the format to Photo post / Photo album / Reel." };
-    if (contentType === "image" && (images !== 1 || videos)) return { fix: "media", text: "A photo post needs exactly 1 image (JPEG or PNG)." };
-    if (contentType === "carousel" && (videos || images < 2 || images > 10)) return { fix: "media", text: `A photo album needs 2–10 images, no videos (now ${images} image${images === 1 ? "" : "s"}${videos ? ` + ${videos} video` : ""}).` };
-    if (contentType === "reel" && (videos !== 1 || images)) return { fix: "media", text: "A reel needs exactly 1 video (MP4/MOV, vertical 9:16)." };
-  } else if (contentType === "image" && images !== 1) return { fix: "media", text: "An image post needs exactly 1 image (JPEG)." };
-  else if (contentType === "reel" && videos !== 1) return { fix: "media", text: "A reel needs exactly 1 video (MP4/MOV)." };
-  else if (contentType === "carousel" && (media.length < 2 || media.length > 10)) return { fix: "media", text: `A carousel needs 2–10 images/videos (now ${media.length}).` };
+  const checkFeed = placement === "feed" || placement === "both";
+  const checkStory = placement === "story" || placement === "both";
+  if (checkStory && !media.length) {
+    return { fix: "media", text: `Add 1 image (${platform === "facebook" ? "JPEG/PNG" : "JPEG"}) or 1 video for the Story.` };
+  }
+  if (checkFeed) {
+    if (platform === "facebook") {
+      if (contentType === "text" && media.length) return { fix: "media", text: "A text post has no photo or video — remove the media, or switch the format to Photo post / Photo album / Reel." };
+      if (contentType === "image" && (images !== 1 || videos)) return { fix: "media", text: "A photo post needs exactly 1 image (JPEG or PNG)." };
+      if (contentType === "carousel" && (videos || images < 2 || images > 10)) return { fix: "media", text: `A photo album needs 2–10 images, no videos (now ${images} image${images === 1 ? "" : "s"}${videos ? ` + ${videos} video` : ""}).` };
+      if (contentType === "reel" && (videos !== 1 || images)) return { fix: "media", text: "A reel needs exactly 1 video (MP4/MOV, vertical 9:16)." };
+    } else if (contentType === "image" && images !== 1) return { fix: "media", text: "An image post needs exactly 1 image (JPEG)." };
+    else if (contentType === "reel" && videos !== 1) return { fix: "media", text: "A reel needs exactly 1 video (MP4/MOV)." };
+    else if (contentType === "carousel" && (media.length < 2 || media.length > 10)) return { fix: "media", text: `A carousel needs 2–10 images/videos (now ${media.length}).` };
+  }
   const used = placement === "story" ? media.slice(0, 1) : media;
   // Cloudinary set up -> the server uploads local files when you approve / publish, so they are not a problem
   if (!cloud && used.some((m) => LOCAL_URL.test(m.url))) return { fix: "public_url", text: `Your media is on localhost — ${name} can't download it.` };
@@ -132,6 +137,7 @@ function Editor({ id, platform }) {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [view, setView] = useState("feed");
+  const [placement, setPlacement] = useState("feed"); // "feed" | "story" | "both"
   const [approving, setApproving] = useState(false);
   const [ask, setAsk] = useState(null); // assistant message after approve
   const [publishing, setPublishing] = useState(false);
@@ -156,6 +162,11 @@ function Editor({ id, platform }) {
       setMedia(ytMedia);
     } else {
       setMedia(doc.media || []);
+      const savedPlacement = doc.scheduledPlacement || (platform === "facebook" ? doc.facebook?.placement : doc.instagram?.placement);
+      if (["feed", "story", "both"].includes(savedPlacement)) {
+        setPlacement(savedPlacement);
+        if (savedPlacement === "story") setView("story");
+      }
     }
     setDirty(false);
     upsertPost(doc);
@@ -190,8 +201,11 @@ function Editor({ id, platform }) {
     setAsk(a);
     if (a?.askToPublish) setWhen({ mode: doc?.status === "scheduled" ? "later" : "now", ...defaultSchedule(doc?.scheduledAt) });
   };
-  const placement = view === "story" ? "story" : "feed"; // where Publish will post
-  const whereLabel = placement === "story" ? "Story" : "Feed";
+  const choosePlacement = (next) => {
+    setPlacement(next);
+    if (next === "feed" || next === "story") setView(next);
+  };
+  const whereLabel = placement === "story" ? "Story" : placement === "both" ? "Feed & Story" : "Feed";
   const locked = post && ["publishing", "published"].includes(post.status);
   const score = useMemo(() => (post ? scorePost({ ...post, content, media }) : { score: 0, checks: [] }), [post, content, media]);
   const finalLen = [content?.caption, (content?.hashtags || []).join(" ")].filter(Boolean).join("\n\n").length;
@@ -328,7 +342,7 @@ function Editor({ id, platform }) {
       setAsk({
         scheduled: true,
         placement: where,
-        message: `Scheduled! Your ${where === "story" ? "story" : typeLabel(post).toLowerCase()} goes live on your ${pm.where[where]} on ${formatSchedule(r.data.scheduledAt)} (${timeUntil(r.data.scheduledAt)}). You'll see it in the Calendar on that day — open it there any time to change the date or time.`,
+        message: `Scheduled! Your ${where === "story" ? "story" : where === "both" ? "post & story" : typeLabel(post).toLowerCase()} goes live on your ${pm.where[where]} on ${formatSchedule(r.data.scheduledAt)} (${timeUntil(r.data.scheduledAt)}). You'll see it in the Calendar on that day — open it there any time to change the date or time.`,
       });
     } catch (e) {
       if (e.body?.fix) setAsk({ message: e.message, needsMedia: true, fix: e.body.fix, placement: where });
@@ -436,7 +450,7 @@ function Editor({ id, platform }) {
     { label: "Research", sub: platform === "youtube" ? "YouTube SEO & CTR" : platform === "facebook" ? (post.research?.mediaAnalyzed ? `${post.research.mediaAnalyzed} Page posts read` : "Facebook") : post.instagramResearch?.mode === "brief" ? `${post.instagramResearch.hashtags?.length || 0} live hashtags` : "Instagram" },
     { label: "Review", sub: dirty ? "Unsaved changes" : media.length || post.contentType === "text" || post.video?.url ? "Edit or ask AI" : platform === "youtube" ? "Upload MP4 video" : "Add photo / video" },
     { label: "Approve", sub: post.status === "approved" || post.status === "scheduled" ? "Approved" : "You confirm" },
-    { label: "Publish", sub: post.status === "published" ? (pub.permalink ? "Live on YouTube" : pub.placement === "story" ? "Live on Story" : "Live on Feed") : post.status === "failed" ? "Failed — retry" : post.status === "scheduled" ? `Scheduled · ${formatSchedule(post.scheduledAt)}` : `Now or scheduled · ${whereLabel}` },
+    { label: "Publish", sub: post.status === "published" ? (pub.permalink && pub.placement !== "both" ? (platform === "youtube" ? "Live on YouTube" : "Live on Feed") : pub.placement === "both" ? "Live on Feed & Story" : pub.placement === "story" ? "Live on Story" : "Live on Feed") : post.status === "failed" ? "Failed — retry" : post.status === "scheduled" ? `Scheduled · ${formatSchedule(post.scheduledAt)}` : `Now or scheduled · ${whereLabel}` },
   ];
 
   return (
@@ -457,9 +471,9 @@ function Editor({ id, platform }) {
         <Btn variant="primary" icon={post.status === "scheduled" ? "calendar" : "upload"} disabled={locked && post.status !== "failed"} onClick={() => (post.status === "scheduled"
           ? openAsk({ message: `Scheduled for ${formatSchedule(post.scheduledAt)}. Keep it, pick a new date & time, or upload it now.`, askToPublish: true, placement: post.scheduledPlacement || placement })
           : post.status === "approved" || post.status === "failed"
-            ? openAsk({ message: placement === "story" ? `Can I upload this to your ${pm.where.story} now — or schedule it for later?` : `Can I post this ${typeLabel(post).toLowerCase()} to your ${pm.where.feed} now — or schedule it for later?`, askToPublish: true, placement })
+            ? openAsk({ message: placement === "story" ? `Can I upload this to your ${pm.where.story} now — or schedule it for later?` : placement === "both" ? `Can I upload this to your ${pm.where.both} now — or schedule it for later?` : `Can I post this ${typeLabel(post).toLowerCase()} to your ${pm.where.feed} now — or schedule it for later?`, askToPublish: true, placement })
             : approve())}>
-          {post.status === "published" ? (pub.placement === "story" ? "Posted to Story" : "Published") : post.status === "scheduled" ? "Scheduled" : `Publish to ${whereLabel}`}
+          {post.status === "published" ? (pub.placement === "both" ? "Published to Feed & Story" : pub.placement === "story" ? "Posted to Story" : "Published") : post.status === "scheduled" ? "Scheduled" : `Publish to ${whereLabel}`}
         </Btn>
       </PageHeader>
 
@@ -854,14 +868,30 @@ function Editor({ id, platform }) {
               </div>
             </div>
           )}
-          <Card title="Preview" action={platform === "youtube" ? null : <Segmented value={view} onChange={setView} options={[{ value: "feed", label: "Feed" }, { value: "story", label: "Story" }, ...(pm.grid ? [{ value: "grid", label: "Grid" }] : [])]} />} style={{ background: "#f3f3f8" }}>
+          <Card title="Preview" action={platform === "youtube" ? null : <Segmented value={view} onChange={(v) => { setView(v); if (placement !== "both" && (v === "feed" || v === "story")) setPlacement(v); }} options={[{ value: "feed", label: "Feed" }, { value: "story", label: "Story" }, ...(pm.grid ? [{ value: "grid", label: "Grid" }] : [])]} />} style={{ background: "#f3f3f8" }}>
             <PhonePreview post={post} content={content} view={view} media={media} platform={platform} />
-            <div className={cx("sa-banner mt", placement === "story" ? "tone-amber" : "")} style={{ padding: "10px 14px", gap: 10 }}>
-              <Icon name={platform === "youtube" ? "video" : placement === "story" ? "clock" : "grid"} size={18} />
+            {platform !== "youtube" && !locked && (
+              <div className="mt" style={{ display: "grid", gap: 6 }}>
+                <span className="small strong">Publish to:</span>
+                <Segmented
+                  value={placement}
+                  onChange={choosePlacement}
+                  options={[
+                    { value: "feed", label: "Feed Only" },
+                    { value: "story", label: "Story Only" },
+                    { value: "both", label: "Both (Feed + Story)" },
+                  ]}
+                />
+              </div>
+            )}
+            <div className={cx("sa-banner mt", placement === "story" ? "tone-amber" : placement === "both" ? "tone-violet" : "")} style={{ padding: "10px 14px", gap: 10 }}>
+              <Icon name={platform === "youtube" ? "video" : placement === "story" ? "clock" : placement === "both" ? "layers" : "grid"} size={18} />
               <span className="small grow">
                 {platform === "youtube"
                   ? (post.contentType === "short" ? "Publish goes directly to YouTube Shorts." : "Publish goes to your YouTube Channel (16:9 standard video).")
-                  : (placement === "story" ? "Only the first image/video is posted (24 h) — Stories don't show the caption or hashtags." : "Pick “Story” above to post it as a Story instead.")}
+                  : placement === "both"
+                    ? "Publishes the post (with caption, mentions & hashtags) to Feed AND the first media to Story (24 h)."
+                    : (placement === "story" ? "Only the first image/video is posted (24 h) — Stories don't show the caption or hashtags." : "Publishes only to Feed. Pick Story or Both above if you also want a Story.")}
               </span>
             </div>
           </Card>
@@ -968,7 +998,7 @@ function Editor({ id, platform }) {
         )}
         {ask?.needsMedia && ask.fix === "public_url" && <PublicUrlHelp />}
         {ask?.askToPublish && <p className="small muted" style={{ marginBottom: 0 }}>
-          {ask.placement === "story" ? "Posts the first image/video to your Story for 24 hours (no caption). " : ""}This posts to the {platform === "facebook" ? "Facebook Page" : platform === "youtube" ? "YouTube channel" : "Instagram account"} connected in <span className="sa-code">backend/.env</span>.{" "}
+          {ask.placement === "story" ? "Posts the first image/video to your Story for 24 hours (no caption). " : ask.placement === "both" ? "Publishes to your Feed (with caption & hashtags) AND posts the first image/video to your Story for 24 hours. " : ""}This posts to the {platform === "facebook" ? "Facebook Page" : platform === "youtube" ? "YouTube channel" : "Instagram account"} connected in <span className="sa-code">backend/.env</span>.{" "}
           {when.mode === "later" ? "At the time you pick, Sociva publishes it by itself — keep the backend running then. The post shows in the Calendar on that day." : "Nothing is published until you say yes."}
         </p>}
       </Modal>

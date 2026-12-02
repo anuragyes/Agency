@@ -36,7 +36,7 @@ const { publishToFacebook, publishStoryToFacebook, checkFacebookMedia, checkFace
 const { getAccountCredentials } = require("../services/tokenService.js");
 const { getPastPostPerformanceLearnings } = require("../services/postPerformanceLearningsService.js");
 
-const PLACEMENTS = ["feed", "story"];
+const PLACEMENTS = ["feed", "story", "both"];
 const TYPE_LABEL = { text: "text post", image: "photo post", carousel: "photo album", reel: "reel" };
 const UPLOAD_DIR = path.join(__dirname, "..", "uploads", "facebook");
 const ALLOWED_MIME = {
@@ -79,7 +79,11 @@ const refreshMediaUrls = (doc) => {
 };
 
 const mediaBlocker = (doc, placement) => {
-    const problem = placement === "story" ? checkFacebookStoryMedia(doc.media) : checkFacebookMedia(doc.contentType, doc.media);
+    const problem = placement === "story"
+        ? checkFacebookStoryMedia(doc.media)
+        : placement === "both"
+            ? (checkFacebookMedia(doc.contentType, doc.media) || checkFacebookStoryMedia(doc.media))
+            : checkFacebookMedia(doc.contentType, doc.media);
     if (!problem) return null;
     return { message: problem, fix: /localhost/i.test(problem) ? "public_url" : "media" };
 };
@@ -314,7 +318,11 @@ const approvePost = async (req, res, next) => {
 
         const placement = placementOf(req.body);
         const blocker = mediaBlocker(doc, placement);
-        const where = placement === "story" ? "your Facebook Page Story" : "your Facebook Page";
+        const where = placement === "story"
+            ? "your Facebook Page Story"
+            : placement === "both"
+                ? "your Facebook Page & Story"
+                : "your Facebook Page";
         return res.json({
             success: true,
             data: view(doc),
@@ -329,7 +337,7 @@ const approvePost = async (req, res, next) => {
                 }
                 : keepSchedule
                     ? { message: "Approved! It stays scheduled — keep the date & time, change it, or post it now.", actions: ["schedule", "publish", "not_now"], askToPublish: true, placement: doc.scheduledPlacement || placement, scheduledAt: doc.scheduledAt }
-                    : { message: `Approved! Can I post this ${placement === "story" ? "story" : TYPE_LABEL[doc.contentType]} to ${where} now — or schedule it for later?`, actions: ["publish", "schedule", "not_now"], askToPublish: true, placement },
+                    : { message: `Approved! Can I post this ${placement === "story" ? "story" : placement === "both" ? `${TYPE_LABEL[doc.contentType]} & story` : TYPE_LABEL[doc.contentType]} to ${where} now — or schedule it for later?`, actions: ["publish", "schedule", "not_now"], askToPublish: true, placement },
         });
     } catch (err) {
         next(err);
@@ -340,6 +348,7 @@ const approvePost = async (req, res, next) => {
 const publishNow = async (doc, placement) => {
     doc.status = "publishing";
     doc.set("facebook.error", undefined);
+    doc.set("facebook.storyError", undefined);
     doc.set("facebook.placement", placement);
     await doc.save();
 
@@ -349,13 +358,17 @@ const publishNow = async (doc, placement) => {
         platform: "facebook",
     });
 
-    const result = placement === "story"
-        ? await publishStoryToFacebook({
+    let result;
+    if (placement === "story") {
+        result = await publishStoryToFacebook({
             media: doc.media,
             customToken: creds?.accessToken,
             customPageId: creds?.accountId,
-        })
-        : await publishToFacebook({
+        });
+        doc.status = "published";
+        doc.facebook = { postId: result.postId, mediaId: result.mediaId, permalink: result.permalink, placement, processing: !!result.processing, publishedAt: new Date() };
+    } else if (placement === "both") {
+        const feedResult = await publishToFacebook({
             contentType: doc.contentType,
             message: buildFacebookMessage(doc.content),
             media: doc.media,
@@ -363,9 +376,44 @@ const publishNow = async (doc, placement) => {
             customToken: creds?.accessToken,
             customPageId: creds?.accountId,
         });
+        let storyResult = null;
+        let storyError = null;
+        try {
+            storyResult = await publishStoryToFacebook({
+                media: doc.media,
+                customToken: creds?.accessToken,
+                customPageId: creds?.accountId,
+            });
+        } catch (err) {
+            storyError = err.message;
+            console.warn("[FacebookPublish] Feed succeeded, Story failed during 'both' publish:", err.message);
+        }
+        result = { ...feedResult, storyMediaId: storyResult?.mediaId, storyPermalink: storyResult?.permalink, storyError };
+        doc.status = "published";
+        doc.facebook = {
+            postId: feedResult.postId,
+            mediaId: feedResult.mediaId,
+            permalink: feedResult.permalink,
+            storyMediaId: storyResult?.mediaId,
+            storyPermalink: storyResult?.permalink,
+            storyError: storyError || undefined,
+            placement,
+            processing: !!feedResult.processing,
+            publishedAt: new Date(),
+        };
+    } else {
+        result = await publishToFacebook({
+            contentType: doc.contentType,
+            message: buildFacebookMessage(doc.content),
+            media: doc.media,
+            link: doc.content?.link,
+            customToken: creds?.accessToken,
+            customPageId: creds?.accountId,
+        });
+        doc.status = "published";
+        doc.facebook = { postId: result.postId, mediaId: result.mediaId, permalink: result.permalink, placement, processing: !!result.processing, publishedAt: new Date() };
+    }
 
-    doc.status = "published";
-    doc.facebook = { postId: result.postId, mediaId: result.mediaId, permalink: result.permalink, placement, processing: !!result.processing, publishedAt: new Date() };
     await doc.save();
     return result;
 };
@@ -399,10 +447,15 @@ const publishPost = async (req, res, next) => {
             assistant: {
                 message: placement === "story"
                     ? `Posted to ${page}'s Story 🎉 (visible for 24 hours)`
-                    : result.processing
-                        ? `Sent to ${page} 🎉 Facebook is still processing the reel — it goes live by itself in a few minutes.`
-                        : `Published to ${page} 🎉`,
+                    : placement === "both"
+                        ? (result.storyError
+                            ? `Published to ${page} 🎉 (Note: Story failed: ${result.storyError})`
+                            : `Published to ${page} & Story 🎉`)
+                        : result.processing
+                            ? `Sent to ${page} 🎉 Facebook is still processing the reel — it goes live by itself in a few minutes.`
+                            : `Published to ${page} 🎉`,
                 permalink: result.permalink,
+                storyPermalink: result.storyPermalink,
                 placement,
             },
         });

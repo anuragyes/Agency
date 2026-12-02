@@ -123,6 +123,7 @@ export default function ContentStudio() {
   const [pipelineStage, setPipelineStage] = useState(0); // 1: optimize, 2: brief, 3: research, 4: post
   const [genOpen, setGenOpen] = useState(false);
   const [view, setView] = useState("feed");
+  const [placement, setPlacement] = useState("feed"); // "feed" | "story" | "both"
   const [when, setWhen] = useState({ mode: "now", date: "", time: "" });
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [customTagInput, setCustomTagInput] = useState("");
@@ -169,13 +170,18 @@ export default function ContentStudio() {
   const content = activePost?.content || {};
   const media = activePost?.media || [];
   const pm = PLATFORM_META[platform.key] || PLATFORM_META.instagram;
-  const placement = view === "story" ? "story" : "feed";
+  const choosePlacement = (next) => {
+    setPlacement(next);
+    if (next === "feed" || next === "story") setView(next);
+  };
   const whereLabel =
     platform.key === "youtube"
       ? (activePost?.contentType === "short" || flow.format === "short" ? "YouTube Shorts" : "YouTube Channel")
       : placement === "story"
         ? "Story"
-        : "Feed";
+        : placement === "both"
+          ? "Feed & Story"
+          : "Feed";
 
   /** Poll a research job until it finishes */
   const pollJob = async (api, jobId, myRun) => {
@@ -1290,10 +1296,13 @@ export default function ContentStudio() {
                 </div>
 
                 <div className="row wrap" style={{ gap: 8 }}>
-                  {platform.key === "instagram" && (
+                  {(platform.key === "instagram" || platform.key === "facebook") && (
                     <Segmented
                       value={view}
-                      onChange={setView}
+                      onChange={(v) => {
+                        setView(v);
+                        if (placement !== "both") setPlacement(v === "story" ? "story" : "feed");
+                      }}
                       options={[
                         { value: "feed", label: "Feed Preview" },
                         { value: "story", label: "Story Preview" },
@@ -1808,6 +1817,63 @@ export default function ContentStudio() {
                       disabled={activePost.status === "published"}
                       onChangeMentions={(mentions) => updateContent({ mentions })}
                     />
+
+                    {/* Placement Choice: Feed | Story | Both */}
+                    <div
+                      style={{
+                        display: "grid",
+                        gap: 10,
+                        padding: 16,
+                        background: "var(--sa-bg)",
+                        borderRadius: 16,
+                        border: "1px solid var(--sa-border)",
+                      }}
+                    >
+                      <div className="row between wrap" style={{ gap: 8 }}>
+                        <div>
+                          <label className="strong" style={{ fontSize: 14 }}>Publish Destination</label>
+                          <span className="small muted" style={{ display: "block" }}>
+                            Choose where to publish or schedule on {platform.label}
+                          </span>
+                        </div>
+                        <Pill tone={placement === "both" ? "violet" : placement === "story" ? "amber" : "green"}>
+                          {whereLabel}
+                        </Pill>
+                      </div>
+                      <div className="sa-grid g-3" style={{ gap: 8 }}>
+                        {[
+                          { key: "feed", label: "Feed Only", desc: "Publish only to the feed", icon: "grid" },
+                          { key: "story", label: "Story Only", desc: "Publish only to the story (24h)", icon: "clock" },
+                          { key: "both", label: "Both (Feed + Story)", desc: "Publish to both feed and story", icon: "layers" },
+                        ].map((opt) => {
+                          const active = placement === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              disabled={activePost.status === "published"}
+                              onClick={() => choosePlacement(opt.key)}
+                              style={{
+                                textAlign: "left",
+                                padding: "10px 12px",
+                                borderRadius: 12,
+                                border: active ? "1.5px solid var(--sa-primary)" : "1px solid var(--sa-border)",
+                                background: active ? "rgba(91, 76, 246, 0.06)" : "#fff",
+                                cursor: activePost.status === "published" ? "default" : "pointer",
+                                display: "grid",
+                                gap: 3,
+                              }}
+                            >
+                              <div className="row" style={{ gap: 6, alignItems: "center" }}>
+                                <Icon name={opt.icon} size={14} style={{ color: active ? "var(--sa-primary)" : "var(--sa-muted)" }} />
+                                <b style={{ fontSize: 13, color: active ? "var(--sa-primary)" : "var(--sa-ink)" }}>{opt.label}</b>
+                              </div>
+                              <span className="small muted" style={{ fontSize: 11.5 }}>{opt.desc}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
                     {/* Action Bar: Save, Approve, Publish, Schedule */}
                     <div className="sa-step-foot" style={{ marginTop: 8 }}>
