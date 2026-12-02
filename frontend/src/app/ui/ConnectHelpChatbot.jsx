@@ -61,13 +61,13 @@ export default function ConnectHelpChatbot() {
   useEffect(() => {
     try {
       sessionStorage.setItem(OPEN_KEY, open ? "true" : "false");
-    } catch {}
+    } catch { }
   }, [open]);
 
   useEffect(() => {
     try {
       sessionStorage.setItem(MSG_KEY, JSON.stringify(messages.slice(-30)));
-    } catch {}
+    } catch { }
     listEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, open]);
 
@@ -289,13 +289,13 @@ export default function ConnectHelpChatbot() {
                 icon="refresh"
                 label="Reset chat"
                 onClick={handleReset}
-                style={{ width: 30, height: 30, color: "#fff", borderColor: "rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.12)" }}
+                style={{ width: 30, height: 30, color: "#000", borderColor: "rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.12)" }}
               />
               <IconBtn
                 icon="x"
                 label="Shut down chatbot"
                 onClick={handleClose}
-                style={{ width: 30, height: 30, color: "#fff", borderColor: "rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.16)" }}
+                style={{ width: 30, height: 30, color: "#000", borderColor: "rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.16)" }}
               />
             </div>
           </div>
