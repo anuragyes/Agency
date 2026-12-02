@@ -215,7 +215,7 @@ export function StatCard({ icon, iconTone = "violet", label, value, delta, delta
   );
 }
 
-export function Modal({ open, onClose, title, children, footer, width = 520 }) {
+export function Modal({ open, onClose, title, children, footer, width = 520, wrapClassName = "" }) {
   useEffect(() => {
     if (!open) return;
     const k = (e) => e.key === "Escape" && onClose?.();
@@ -224,7 +224,7 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }) {
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="sa-modal-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+    <div className={cx("sa-modal-wrap", wrapClassName)} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className="sa-modal" style={{ maxWidth: width }} role="dialog" aria-modal="true" aria-label={title}>
         <header>
           <h3>{title}</h3>

@@ -226,6 +226,10 @@ export const createBrief = ({ productId, userPrompt }) =>
 export const suggestMentions = (payload) =>
   call("/api/content/mentions/suggest", { method: "POST", body: payload });
 
+/** Onboarding & OAuth Connect Help Chatbot */
+export const askConnectHelp = (payload) =>
+  call("/api/assistant/connect-help", { method: "POST", body: payload });
+
 /** Make Your Project: name, description, and websiteUrl -> AI crawls website + builds RAG Markdown knowledge */
 export const createProject = ({ name, description, websiteUrl }) =>
   call("/api/products", { method: "POST", body: { name, description, websiteUrl } }).then((r) => r.data);

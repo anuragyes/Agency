@@ -46,7 +46,15 @@ export default function SocialAccounts() {
 
   useEffect(() => {
     setSwitchAccount(false);
-  }, [connect]);
+    const isOpen = Boolean(connect);
+    const platformKey = connect && connect !== "pick" ? connect.key : null;
+    const isConn = platformKey ? getConnectedListForPlatform(platformKey).length > 0 : false;
+    window.dispatchEvent(
+      new CustomEvent("sociva:connect-modal", {
+        detail: { open: isOpen, platform: platformKey, isConnected: isConn },
+      })
+    );
+  }, [connect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadOauthAccounts = async () => {
     setLoadingOAuth(true);
@@ -152,12 +160,14 @@ export default function SocialAccounts() {
     if (params.get("connected") === "meta") {
       toast("Successfully connected your Meta accounts!", "success");
       loadOauthAccounts();
+      window.dispatchEvent(new CustomEvent("sociva:oauth-result", { detail: { connected: "meta" } }));
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get("connected") === "youtube") {
       const channel = params.get("channel");
       toast(channel ? `Successfully connected YouTube channel "${channel}" via Google OAuth!` : "Successfully connected YouTube channel via Google OAuth!", "success");
       loadOauthAccounts();
       checkYt();
+      window.dispatchEvent(new CustomEvent("sociva:oauth-result", { detail: { connected: "youtube" } }));
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get("error")) {
       const raw = params.get("error");
@@ -165,6 +175,7 @@ export default function SocialAccounts() {
         ? "No Facebook Page found. Please make sure your Instagram account is linked to a Facebook Page, or select your Page during Facebook login."
         : raw;
       toast(`OAuth connection: ${cleanMsg}`, "error");
+      window.dispatchEvent(new CustomEvent("sociva:oauth-result", { detail: { error: raw } }));
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, [toast]);
@@ -375,6 +386,7 @@ export default function SocialAccounts() {
       <Modal
         open={!!connect}
         onClose={() => setConnect(null)}
+        wrapClassName="sa-connect-modal-wrap"
         title={
           connect === "pick"
             ? "Connect an account"

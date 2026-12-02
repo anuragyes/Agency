@@ -9,6 +9,7 @@ import { Meter } from "../ui/charts";
 import { useWorkspace } from "../store";
 import { NOTIFICATIONS } from "../mock";
 import { useAuth } from "../context/AuthContext";
+import ConnectHelpChatbot from "../ui/ConnectHelpChatbot";
 
 export const NAV = [
   {
@@ -252,6 +253,7 @@ export default function AppLayout() {
           <Outlet />
         </main>
       </div>
+      <ConnectHelpChatbot />
     </div>
   );
 }
