@@ -23,12 +23,12 @@ import {
 } from "../api";
 
 const DIMENSION_META = [
-  { key: "hookQuality", label: "Hook Quality" },
-  { key: "contentQuality", label: "Content Quality" },
-  { key: "visualQuality", label: "Visual Quality" },
-  { key: "audienceRelevance", label: "Audience Relevance" },
-  { key: "ctaQuality", label: "CTA Quality" },
-  { key: "contentClarity", label: "Content Clarity" },
+  { key: "hookQuality", label: "Hook" },
+  { key: "contentQuality", label: "Value" },
+  { key: "visualQuality", label: "Visual" },
+  { key: "audienceRelevance", label: "Relevance" },
+  { key: "ctaQuality", label: "Call to Action" },
+  { key: "contentClarity", label: "Clarity" },
 ];
 
 const HOURS = Array.from({ length: 13 }, (_, i) => `${i * 6}h`);
@@ -212,18 +212,19 @@ export default function PostAnalyst() {
 
   const handleSyncIntelligence = async () => {
     if (!pid) {
-      toast("Select a project first to analyze its content history.", "error");
+      toast("Select a project first to analyze its posts.", "error");
       return;
     }
     try {
+      setSyncJob({ state: "active", progress: 10 });
       const res = await syncIntelligence({ productId: pid, platform: intelPlatform, limit: 12, async: true });
       const started = res?.data;
       if (!started?.jobId) {
         await loadIntelligence();
+        toast("Insights updated!", "success");
         return;
       }
-      setSyncJob({ jobId: started.jobId, state: "active", progress: 10 });
-      toast(`Analyzing ${brandName} ${intelPlatform} history...`, "info");
+      setSyncJob({ jobId: started.jobId, state: "active", progress: 15 });
 
       const deadline = Date.now() + 90_000;
       while (Date.now() < deadline) {
@@ -234,16 +235,18 @@ export default function PostAnalyst() {
         setSyncJob(job);
         if (job.state === "completed") {
           await loadIntelligence();
-          toast("AI Content Intelligence profile updated!", "success");
+          toast("Post insights updated!", "success");
           return;
         }
         if (job.state === "failed") {
-          toast(job.failedReason || "History analysis failed.", "error");
+          toast(job.failedReason || "Could not analyze posts.", "error");
           return;
         }
       }
+      await loadIntelligence();
     } catch (err) {
-      toast(err.message || "Could not start intelligence sync.", "error");
+      toast(err.message || "Could not analyze posts.", "error");
+    } finally {
       setSyncJob(null);
     }
   };
@@ -524,19 +527,18 @@ export default function PostAnalyst() {
         )}
       </div>
 
-      {/* ───── AI Content Intelligence Overview (Project Learning Profile) ───── */}
+      {/* ───── Simple AI Insights Summary for Active Project ───── */}
       {pid && (
         <Card
           style={{ marginBottom: 22 }}
           title={
             <div className="row" style={{ gap: 8, alignItems: "center" }}>
               <Icon name="sparkles" size={18} style={{ color: "var(--sa-primary)" }} />
-              <span>AI Content Intelligence — {brandName}</span>
-              <Pill tone="violet">Learning Profile</Pill>
+              <span>AI Insights — {brandName}</span>
               {intelLoading && <Spinner />}
             </div>
           }
-          sub="Persistent learnings extracted from historical posts, format performance, recurring weaknesses & improvement priorities."
+          sub="See what is working, where reach or engagement drops, and what to improve in your next post."
           action={
             <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
               <Segmented
@@ -548,22 +550,24 @@ export default function PostAnalyst() {
                   { value: "youtube", label: "YouTube" },
                 ]}
               />
-              <Btn
-                size="sm"
-                variant="primary"
-                icon="refresh"
-                loading={syncJob?.state === "active" || syncJob?.state === "waiting"}
-                onClick={handleSyncIntelligence}
-              >
-                {syncJob?.state === "active" ? `Analyzing (${syncJob.progress || 0}%)` : "Sync & Analyze History"}
-              </Btn>
+              {intelProfile && intelProfile.totalPostsAnalyzed > 0 && (
+                <Btn
+                  size="sm"
+                  variant="outline"
+                  icon="refresh"
+                  loading={Boolean(syncJob)}
+                  onClick={handleSyncIntelligence}
+                >
+                  {syncJob ? `Analyzing (${syncJob.progress || 0}%)` : "Refresh Insights"}
+                </Btn>
+              )}
             </div>
           }
         >
           {!intelProfile || intelProfile.totalPostsAnalyzed === 0 ? (
             <div
               style={{
-                padding: "18px 20px",
+                padding: "16px 18px",
                 borderRadius: 12,
                 background: "var(--sa-bg)",
                 border: "1px dashed var(--sa-border)",
@@ -575,13 +579,19 @@ export default function PostAnalyst() {
               }}
             >
               <div>
-                <b style={{ fontSize: 14 }}>No Content Learning Profile built for {brandName} ({intelPlatform}) yet</b>
+                <b style={{ fontSize: 14 }}>No {intelPlatform} insights for {brandName} yet</b>
                 <p className="small muted" style={{ margin: "4px 0 0" }}>
-                  Click &quot;Sync &amp; Analyze History&quot; to evaluate published posts across 6 quality dimensions and uncover winning patterns.
+                  Let AI review your past posts to find what worked, what flopped, and how to boost reach on your next post.
                 </p>
               </div>
-              <Btn size="sm" variant="grad" icon="sparkles" onClick={handleSyncIntelligence}>
-                Run First Analysis
+              <Btn
+                size="sm"
+                variant="primary"
+                icon="sparkles"
+                loading={Boolean(syncJob)}
+                onClick={handleSyncIntelligence}
+              >
+                {syncJob ? `Analyzing (${syncJob.progress || 0}%)` : "Analyze My Posts"}
               </Btn>
             </div>
           ) : (
@@ -589,33 +599,33 @@ export default function PostAnalyst() {
               {/* KPI Strip */}
               <div className="sa-grid g-4">
                 <div className="sa-card sa-mini">
-                  <div className="label">Posts Analyzed</div>
+                  <div className="label">Posts Checked</div>
                   <div className="value">{intelProfile.totalPostsAnalyzed}</div>
-                  <div className="small muted">Historical dataset</div>
+                  <div className="small muted">Published posts reviewed</div>
                 </div>
                 <div className="sa-card sa-mini">
-                  <div className="label">Avg Quality Score</div>
+                  <div className="label">Content Score</div>
                   <div className="value" style={{ color: "var(--sa-primary)" }}>{intelProfile.avgQualityScore || 0}/100</div>
-                  <div className="small muted">6-dimension average</div>
+                  <div className="small muted">Average post quality</div>
                 </div>
                 <div className="sa-card sa-mini">
-                  <div className="label">Avg Reach</div>
+                  <div className="label">Average Reach</div>
                   <div className="value">{intelProfile.avgReach != null ? Number(intelProfile.avgReach).toLocaleString() : "—"}</div>
-                  <div className="small muted">Per published post</div>
+                  <div className="small muted">Accounts reached / post</div>
                 </div>
                 <div className="sa-card sa-mini">
-                  <div className="label">Avg Engagement</div>
+                  <div className="label">Average Engagement</div>
                   <div className="value" style={{ color: "#10b981" }}>
                     {intelProfile.avgEngagement != null ? Number(intelProfile.avgEngagement).toLocaleString() : "—"}
                   </div>
-                  <div className="small muted">Interactions / post</div>
+                  <div className="small muted">Likes, comments &amp; saves</div>
                 </div>
               </div>
 
-              {/* Patterns / Weaknesses / Priorities / Format & Quality Trend */}
+              {/* What works vs What to fix */}
               <div className="sa-grid g-2">
                 <div style={{ padding: 14, borderRadius: 12, background: "#f2fbf7", border: "1px solid #bbf7d0", display: "grid", gap: 8 }}>
-                  <b style={{ fontSize: 13.5, color: "#15803d" }}>Successful Patterns &amp; Strengths</b>
+                  <b style={{ fontSize: 13.5, color: "#15803d" }}>What&apos;s Working Well</b>
                   {(intelProfile.successfulPatterns?.length ? intelProfile.successfulPatterns : intelProfile.strengths || [])
                     .slice(0, 4)
                     .map((item, idx) => (
@@ -626,13 +636,13 @@ export default function PostAnalyst() {
                     ))}
                   {intelProfile.audiencePreferences?.length > 0 && (
                     <small className="muted" style={{ marginTop: 4 }}>
-                      <b>Audience prefers:</b> {intelProfile.audiencePreferences.slice(0, 2).join(" · ")}
+                      <b>Audience responds best to:</b> {intelProfile.audiencePreferences.slice(0, 2).join(" · ")}
                     </small>
                   )}
                 </div>
 
                 <div style={{ padding: 14, borderRadius: 12, background: "#fffaf0", border: "1px solid #fde68a", display: "grid", gap: 8 }}>
-                  <b style={{ fontSize: 13.5, color: "#b45309" }}>Recurring Weaknesses &amp; Priorities</b>
+                  <b style={{ fontSize: 13.5, color: "#b45309" }}>What to Fix Next</b>
                   {(intelProfile.improvementPriorities?.length ? intelProfile.improvementPriorities : intelProfile.weaknesses || [])
                     .slice(0, 4)
                     .map((item, idx) => (
@@ -643,24 +653,24 @@ export default function PostAnalyst() {
                     ))}
                   {intelProfile.recurringMistakes?.length > 0 && (
                     <small className="muted" style={{ marginTop: 4 }}>
-                      <b>Watch out for:</b> {intelProfile.recurringMistakes.slice(0, 2).join(" · ")}
+                      <b>Avoid repeating:</b> {intelProfile.recurringMistakes.slice(0, 2).join(" · ")}
                     </small>
                   )}
                 </div>
               </div>
 
-              {/* Best Formats + Quality Trend + Next Post Action */}
+              {/* Best Post Types + Trend */}
               <div className="sa-grid g-2">
                 <div style={{ padding: 14, borderRadius: 12, background: "var(--sa-bg)", border: "1px solid var(--sa-border)", display: "grid", gap: 8 }}>
-                  <b style={{ fontSize: 13.5 }}>Best-Performing Formats</b>
+                  <b style={{ fontSize: 13.5 }}>Best Post Formats</b>
                   {(intelProfile.formatBreakdown || []).length === 0 ? (
-                    <span className="small muted">Run sync on more formats to compare reels, carousels &amp; images.</span>
+                    <span className="small muted">More formats needed to compare performance.</span>
                   ) : (
                     (intelProfile.formatBreakdown || []).map((fmt) => (
                       <div key={fmt.format} className="row between" style={{ fontSize: 12.5, padding: "4px 0", borderBottom: "1px dashed var(--sa-border)" }}>
                         <span><b style={{ textTransform: "capitalize" }}>{fmt.format}</b> ({fmt.postCount} posts)</span>
                         <span className="muted">
-                          Quality <b>{fmt.avgQualityScore}/100</b>
+                          Score <b>{fmt.avgQualityScore}/100</b>
                           {fmt.avgEngagement != null ? ` · Avg Eng ${fmt.avgEngagement}` : ""}
                         </span>
                       </div>
@@ -670,22 +680,22 @@ export default function PostAnalyst() {
 
                 <div style={{ padding: 14, borderRadius: 12, background: "var(--sa-bg)", border: "1px solid var(--sa-border)", display: "grid", gap: 8 }}>
                   <div className="row between">
-                    <b style={{ fontSize: 13.5 }}>Content Quality Trend</b>
+                    <b style={{ fontSize: 13.5 }}>Recent Quality Trend</b>
                     <Btn
                       size="sm"
                       variant="primary"
                       icon="sparkles"
                       onClick={() => handleImproveInStudio(activeIntelPost || intelPosts[0] || null)}
                     >
-                      Create Improved Post in Studio
+                      Make a Better Post
                     </Btn>
                   </div>
                   {(intelProfile.qualityTrend || []).length === 0 ? (
-                    <span className="small muted">Not enough dated posts for trend yet.</span>
+                    <span className="small muted">Publish more posts to see your score trend.</span>
                   ) : (
                     <div style={{ display: "flex", gap: 8, alignItems: "flex-end", height: 68, paddingTop: 6 }}>
                       {intelProfile.qualityTrend.slice(-8).map((pt, idx) => (
-                        <div key={pt.postId || idx} style={{ flex: 1, display: "grid", gap: 4, justifyItems: "center" }} title={`${pt.label}: Quality ${pt.qualityScore}/100`}>
+                        <div key={pt.postId || idx} style={{ flex: 1, display: "grid", gap: 4, justifyItems: "center" }} title={`${pt.label}: Score ${pt.qualityScore}/100`}>
                           <div
                             style={{
                               width: "100%",
@@ -1098,24 +1108,19 @@ export default function PostAnalyst() {
                 )}
               </Card>
 
-              {/* AI Content Intelligence: 6-Dimension Post Scorecard & Peer Comparison */}
+              {/* Post Quality Breakdown & Peer Comparison */}
               {activeIntelPost?.analysis && (
                 <Card
                   title={
                     <div className="row" style={{ gap: 8, alignItems: "center" }}>
                       <Icon name="sparkles" size={16} style={{ color: "var(--sa-primary)" }} />
-                      <span>6-Dimension AI Content Quality Audit</span>
+                      <span>Post Quality Breakdown</span>
                       <Pill tone={activeIntelPost.analysis.overallQualityScore >= 75 ? "green" : "amber"}>
                         Score {activeIntelPost.analysis.overallQualityScore}/100
                       </Pill>
                     </div>
                   }
-                  sub="Evaluated independently across hook, content value, visual readability, audience relevance, CTA & clarity."
-                  action={
-                    <Btn size="sm" variant="primary" icon="sparkles" onClick={() => handleImproveInStudio(activeIntelPost)}>
-                      Improve This Post in Studio
-                    </Btn>
-                  }
+                  sub="How this post scored on hook, value, visual readability, relevance, CTA & clarity."
                 >
                   <div className="sa-grid g-3" style={{ gap: 10 }}>
                     {DIMENSION_META.map(({ key, label }) => {

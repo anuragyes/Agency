@@ -65,7 +65,7 @@ export default function DraftIntelligencePanel({
         <div>
           <label className="strong" style={{ fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
             <Icon name="brain" size={16} style={{ color: "var(--sa-primary)" }} />
-            AI Content Intelligence Review
+            Pre-Publish Check
             {evaluation?.readinessScore != null && (
               <Pill tone={evaluation.readinessScore >= 80 ? "green" : evaluation.readinessScore >= 65 ? "amber" : "red"}>
                 Score: {evaluation.readinessScore}/100
@@ -74,8 +74,8 @@ export default function DraftIntelligencePanel({
           </label>
           <span className="small muted">
             {referencePost
-              ? "Compares this new post against your selected previous post & learning profile"
-              : "Compares this draft against your project's historical post performance"}
+              ? "Compare this draft to the past post you selected before publishing"
+              : "Compare this draft to your past posts before publishing"}
           </span>
         </div>
 
@@ -87,7 +87,7 @@ export default function DraftIntelligencePanel({
           disabled={disabled}
           onClick={runEval}
         >
-          {evaluation ? "Re-Evaluate Draft" : "Check Against History"}
+          {evaluation ? "Re-check" : "Check My Draft"}
         </Btn>
       </div>
 
@@ -141,7 +141,7 @@ export default function DraftIntelligencePanel({
                     disabled={disabled || appliedKeys.hook}
                     onClick={() => markApplied("hook", onApplyHook, evaluation.suggestions.hookRewrite)}
                   >
-                    {appliedKeys.hook ? "✓ Applied" : "Apply Hook"}
+                    {appliedKeys.hook ? "✓ Applied" : "Use Hook"}
                   </Btn>
                 </div>
                 <p className="small" style={{ margin: 0 }}>{evaluation.suggestions.hookRewrite}</p>
@@ -158,7 +158,7 @@ export default function DraftIntelligencePanel({
                     disabled={disabled || appliedKeys.caption}
                     onClick={() => markApplied("caption", onApplyCaption, evaluation.suggestions.captionImprovement)}
                   >
-                    {appliedKeys.caption ? "✓ Applied" : "Apply Caption"}
+                    {appliedKeys.caption ? "✓ Applied" : "Use Caption"}
                   </Btn>
                 </div>
                 <p className="small muted" style={{ margin: 0, whiteSpace: "pre-line", maxHeight: 140, overflow: "auto" }}>
@@ -177,7 +177,7 @@ export default function DraftIntelligencePanel({
                     disabled={disabled || appliedKeys.cta}
                     onClick={() => markApplied("cta", onApplyCta, evaluation.suggestions.ctaSuggestion)}
                   >
-                    {appliedKeys.cta ? "✓ Applied" : "Apply CTA"}
+                    {appliedKeys.cta ? "✓ Applied" : "Use CTA"}
                   </Btn>
                 </div>
                 <p className="small" style={{ margin: 0 }}>{evaluation.suggestions.ctaSuggestion}</p>
@@ -194,7 +194,7 @@ export default function DraftIntelligencePanel({
                     disabled={disabled || appliedKeys.tags}
                     onClick={() => markApplied("tags", onApplyHashtags, evaluation.suggestions.hashtags)}
                   >
-                    {appliedKeys.tags ? "✓ Applied" : "Apply Hashtags"}
+                    {appliedKeys.tags ? "✓ Applied" : "Use Hashtags"}
                   </Btn>
                 </div>
                 <div className="row wrap" style={{ gap: 6 }}>

@@ -1200,20 +1200,19 @@ export default function ContentStudio() {
                   <div>
                     <div className="row" style={{ gap: 8, alignItems: "center" }}>
                       <Icon name="sparkles" size={16} style={{ color: "var(--sa-primary)" }} />
-                      <b style={{ fontSize: 13.5 }}>Improve from Previous Published Post</b>
-                      <Pill tone="violet">Project Only</Pill>
+                      <b style={{ fontSize: 13.5 }}>Learn from a Past Post (Optional)</b>
                     </div>
                     <small className="muted" style={{ display: "block", marginTop: 2 }}>
-                      Pick one published post from <b>{brandName}</b> on the same topic so AI learns its metrics, wins &amp; mistakes.
+                      Choose one published post from <b>{brandName}</b> so AI keeps what worked and fixes past mistakes.
                     </small>
                   </div>
                   <div className="row" style={{ gap: 8 }}>
                     <Btn size="sm" variant="outline" icon="layers" onClick={openRefPicker}>
-                      {flow.referencePost ? "Change Post" : "Select Previous Post"}
+                      {flow.referencePost ? "Change Post" : "Choose Past Post"}
                     </Btn>
                     {flow.referencePost && (
                       <Btn size="sm" variant="ghost" onClick={() => setFlow({ referencePost: null })}>
-                        Clear
+                        Remove
                       </Btn>
                     )}
                   </div>
