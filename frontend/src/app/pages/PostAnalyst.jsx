@@ -909,16 +909,7 @@ export default function PostAnalyst() {
                         View on Instagram
                       </Btn>
                     )}
-                    {activePost.dbDoc && (
-                      <Btn
-                        size="sm"
-                        variant="outline"
-                        icon="pen"
-                        onClick={() => navigate(editorPath(activePost.dbDoc))}
-                      >
-                        Open in Editor
-                      </Btn>
-                    )}
+                
                   </div>
                 </div>
 
