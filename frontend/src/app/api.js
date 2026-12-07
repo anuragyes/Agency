@@ -230,6 +230,25 @@ export const suggestMentions = (payload) =>
 export const askConnectHelp = (payload) =>
   call("/api/assistant/connect-help", { method: "POST", body: payload });
 
+/* ── AI Content Intelligence & Continuous Improvement ── */
+export const getIntelligenceProfile = (productId, platform = "instagram") =>
+  call(`/api/intelligence/profile?productId=${encodeURIComponent(productId || "")}&platform=${encodeURIComponent(platform)}`);
+
+export const syncIntelligence = (payload) =>
+  call("/api/intelligence/sync", { method: "POST", body: payload });
+
+export const getIntelligenceSyncJob = (jobId) =>
+  call(`/api/intelligence/sync/jobs/${encodeURIComponent(jobId)}`);
+
+export const getIntelligencePosts = (productId, platform = "all") =>
+  call(`/api/intelligence/posts?productId=${encodeURIComponent(productId || "")}&platform=${encodeURIComponent(platform)}`);
+
+export const evaluateDraftIntelligence = (payload) =>
+  call("/api/intelligence/evaluate-draft", { method: "POST", body: payload });
+
+export const comparePostIntelligence = (postId, productId) =>
+  call(`/api/intelligence/compare/${encodeURIComponent(postId)}${productId ? `?productId=${encodeURIComponent(productId)}` : ""}`);
+
 /** Make Your Project: name, description, and websiteUrl -> AI crawls website + builds RAG Markdown knowledge */
 export const createProject = ({ name, description, websiteUrl }) =>
   call("/api/products", { method: "POST", body: { name, description, websiteUrl } }).then((r) => r.data);

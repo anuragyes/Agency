@@ -9,7 +9,10 @@
 // ─────────────────────────────────────────────────────────────
 const mongoose = require("mongoose");
 const InstagramPost = require("../models/InstagramPost.js");
+const ContentLearningProfile = require("../models/ContentLearningProfile.js");
+const PostAnalysis = require("../models/PostAnalysis.js");
 const { getInstagramAccountOverview } = require("./instagramInsightsService.js");
+const { evaluateHistoricalPost } = require("../ai/contentIntelligence/PostEvaluationAgent.js");
 
 /** Extract clean first hook line from caption */
 function extractHookLine(caption = "") {
@@ -30,8 +33,62 @@ function classifyHook(hook = "") {
  * Analyze past post performance for a project/product.
  * Returns { analyzed: boolean, postsAnalyzed: number, summary: string, promptInjection: string }
  */
-async function getPastPostPerformanceLearnings({ productId, platform = "instagram" } = {}) {
+async function getPastPostPerformanceLearnings({ productId, platform = "instagram", referencePost = null } = {}) {
     try {
+        // 0. Targeted Reference Post selected by user in AI Content Studio
+        if (referencePost && typeof referencePost === "object") {
+            let refEval = referencePost;
+            if (!refEval.mistakes?.length && !refEval.improvements?.length) {
+                const cached = (refEval.analysisId && mongoose.isValidObjectId(refEval.analysisId))
+                    ? await PostAnalysis.findById(refEval.analysisId).lean()
+                    : (refEval.externalMediaId && productId)
+                        ? await PostAnalysis.findOne({ productId, platform, externalMediaId: refEval.externalMediaId }).lean()
+                        : null;
+                if (cached) {
+                    refEval = cached;
+                } else {
+                    const ev = await evaluateHistoricalPost({ post: referencePost });
+                    refEval = { ...referencePost, ...ev };
+                }
+            }
+
+            const worked = (refEval.whatWorked || []).slice(0, 3).join("; ") || "Keep the topic relevance clear";
+            const fix = [...(refEval.mistakes || []), ...(refEval.improvements || [])].slice(0, 3).join("; ") || "Sharpen the opening hook and end with an engaging question CTA";
+            const m = refEval.metrics || {};
+            const metricLine = `Likes: ${m.likes ?? 0}, Comments: ${m.comments ?? 0}${m.reach != null ? `, Reach: ${m.reach}` : ""}${m.saves != null ? `, Saves: ${m.saves}` : ""}`;
+
+            return {
+                analyzed: true,
+                postsAnalyzed: 1,
+                summary: `Targeting improvements from selected previous post (${metricLine})`,
+                promptInjection: [
+                    `TARGETED LEARNINGS FROM USER-SELECTED PREVIOUS POST (${platform}):`,
+                    `• Reference Hook: "${String(refEval.hook || "").slice(0, 100)}"`,
+                    `• Reference Performance: ${metricLine}`,
+                    `• What Worked (Repeat): ${worked}`,
+                    `• Mistakes / Improvements (Fix in this new post): ${fix}`,
+                ].join("\n"),
+            };
+        }
+
+        // 0b. Persistent ContentLearningProfile if already built for this project
+        if (productId && mongoose.isValidObjectId(productId)) {
+            const profile = await ContentLearningProfile.findOne({ productId, platform }).lean();
+            if (profile && profile.totalPostsAnalyzed > 0) {
+                return {
+                    analyzed: true,
+                    postsAnalyzed: profile.totalPostsAnalyzed,
+                    summary: `AI Content Intelligence (${profile.totalPostsAnalyzed} posts learned): applied winning patterns & fixed recurring gaps`,
+                    promptInjection: [
+                        `CONTENT LEARNING PROFILE (${profile.totalPostsAnalyzed} ${platform} posts analyzed):`,
+                        `• Successful Patterns: ${(profile.successfulPatterns || profile.strengths || []).slice(0, 3).join("; ")}`,
+                        `• Recurring Mistakes to Avoid: ${(profile.recurringMistakes || profile.weaknesses || []).slice(0, 3).join("; ")}`,
+                        `• Priorities: ${(profile.improvementPriorities || []).slice(0, 3).join("; ")}`,
+                    ].join("\n"),
+                };
+            }
+        }
+
         let pastPosts = [];
 
         // 1. Check MongoDB for previously published posts for this product

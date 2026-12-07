@@ -44,6 +44,7 @@ const youtubeRouter = require("./routes/youtubeRoutes.js");
 const trendsRouter = require("./routes/trendsRoutes.js");
 const weeklyPlanRouter = require("./routes/weeklyPlanRoutes.js");
 const assistantRouter = require("./routes/assistantRoutes.js");
+const intelligenceRouter = require("./routes/contentIntelligenceRoutes.js");
 const { optionalAuth } = require("./middleware/authMiddleware.js");
 
 const PORT = process.env.PORT || 5000;
@@ -76,6 +77,7 @@ app.use("/api/youtube", youtubeRouter);                               // YouTube
 app.use("/api/trends", trendsRouter);                                 // Google Trends interest for project-specific topics
 app.use("/api/weekly-planner", weeklyPlanRouter);                         // 7-Day Batch AI Content Sprint & Planner
 app.use("/api/assistant", assistantRouter);                               // Connect Help Chatbot & Onboarding Assistant
+app.use("/api/intelligence", intelligenceRouter);                         // AI Content Intelligence & Continuous Improvement
 
 // STEP 7: 404 for unknown routes (instead of Express' default HTML page)
 app.use((req, res) => {

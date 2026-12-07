@@ -11,7 +11,25 @@ import { Btn, Card, PageHeader, Pill, Segmented, cx, gradientFor, useToast, Spin
 import ProjectSelectorHub from "../ui/ProjectSelectorHub";
 import { useWorkspace } from "../store";
 import { editorPath, typeLabel } from "../postUtils";
-import { getInstagramAccount, getInstagramMediaDetails, getFacebookAccount } from "../api";
+import {
+  getInstagramAccount,
+  getInstagramMediaDetails,
+  getFacebookAccount,
+  getIntelligenceProfile,
+  syncIntelligence,
+  getIntelligenceSyncJob,
+  getIntelligencePosts,
+  comparePostIntelligence,
+} from "../api";
+
+const DIMENSION_META = [
+  { key: "hookQuality", label: "Hook Quality" },
+  { key: "contentQuality", label: "Content Quality" },
+  { key: "visualQuality", label: "Visual Quality" },
+  { key: "audienceRelevance", label: "Audience Relevance" },
+  { key: "ctaQuality", label: "CTA Quality" },
+  { key: "contentClarity", label: "Content Clarity" },
+];
 
 const HOURS = Array.from({ length: 13 }, (_, i) => `${i * 6}h`);
 
@@ -159,6 +177,88 @@ export default function PostAnalyst() {
   const [selectedPostId, setSelectedPostId] = useState(null);
   const [compare, setCompare] = useState(false);
 
+  // AI Content Intelligence state
+  const [intelPlatform, setIntelPlatform] = useState("instagram");
+  const [intelProfile, setIntelProfile] = useState(null);
+  const [intelPosts, setIntelPosts] = useState([]);
+  const [intelLoading, setIntelLoading] = useState(false);
+  const [syncJob, setSyncJob] = useState(null);
+  const [postComparison, setPostComparison] = useState(null);
+
+  const loadIntelligence = useCallback(async () => {
+    if (!pid) {
+      setIntelProfile(null);
+      setIntelPosts([]);
+      return;
+    }
+    setIntelLoading(true);
+    try {
+      const [profRes, postsRes] = await Promise.all([
+        getIntelligenceProfile(pid, intelPlatform),
+        getIntelligencePosts(pid, "all"),
+      ]);
+      setIntelProfile(profRes?.data || null);
+      setIntelPosts(postsRes?.data || []);
+    } catch (err) {
+      console.warn("[PostAnalyst] Intelligence load error:", err.message);
+    } finally {
+      setIntelLoading(false);
+    }
+  }, [pid, intelPlatform]);
+
+  useEffect(() => {
+    loadIntelligence();
+  }, [loadIntelligence]);
+
+  const handleSyncIntelligence = async () => {
+    if (!pid) {
+      toast("Select a project first to analyze its content history.", "error");
+      return;
+    }
+    try {
+      const res = await syncIntelligence({ productId: pid, platform: intelPlatform, limit: 12, async: true });
+      const started = res?.data;
+      if (!started?.jobId) {
+        await loadIntelligence();
+        return;
+      }
+      setSyncJob({ jobId: started.jobId, state: "active", progress: 10 });
+      toast(`Analyzing ${brandName} ${intelPlatform} history...`, "info");
+
+      const deadline = Date.now() + 90_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const jr = await getIntelligenceSyncJob(started.jobId);
+        const job = jr?.data;
+        if (!job) break;
+        setSyncJob(job);
+        if (job.state === "completed") {
+          await loadIntelligence();
+          toast("AI Content Intelligence profile updated!", "success");
+          return;
+        }
+        if (job.state === "failed") {
+          toast(job.failedReason || "History analysis failed.", "error");
+          return;
+        }
+      }
+    } catch (err) {
+      toast(err.message || "Could not start intelligence sync.", "error");
+      setSyncJob(null);
+    }
+  };
+
+  const handleImproveInStudio = (refPost) => {
+    if (pid && refPost) {
+      try {
+        sessionStorage.setItem(`sociva.studioRefPost.${pid}`, JSON.stringify(refPost));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    navigate("/app/studio");
+  };
+
   // 1. Fetch Live Instagram Account & Recent Posts from Meta API
   const fetchLiveInstagram = useCallback(async () => {
     setLiveAccount((prev) => ({ ...prev, loading: true, error: null }));
@@ -294,6 +394,39 @@ export default function PostAnalyst() {
     };
   }, [activeMediaId, mediaDetailsMap]);
 
+  // 6. Match activePost to analyzed intelligence record & load peer comparison
+  const activeIntelPost = useMemo(() => {
+    if (!activePost || !intelPosts.length) return null;
+    const aid = String(activePost._id || "");
+    const mid = String(activeMediaId || activePost.id || "");
+    return (
+      intelPosts.find(
+        (ip) =>
+          (aid && String(ip.sourcePostId || "") === aid) ||
+          (mid && String(ip.externalMediaId || "") === mid)
+      ) || null
+    );
+  }, [activePost, activeMediaId, intelPosts]);
+
+  useEffect(() => {
+    const targetId = activeIntelPost?.sourcePostId || activeIntelPost?.analysis?.sourcePostId || activePost?._id;
+    if (!pid || !targetId || !activeIntelPost?.analysis) {
+      setPostComparison(null);
+      return;
+    }
+    let mounted = true;
+    comparePostIntelligence(targetId, pid)
+      .then((res) => {
+        if (mounted) setPostComparison(res?.data || null);
+      })
+      .catch(() => {
+        if (mounted) setPostComparison(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [pid, activeIntelPost, activePost]);
+
   const activePostDetails = activeMediaId ? mediaDetailsMap[activeMediaId] : null;
 
   // 6. Compute Real Analytics for the Active Post
@@ -390,6 +523,190 @@ export default function PostAnalyst() {
           </div>
         )}
       </div>
+
+      {/* ───── AI Content Intelligence Overview (Project Learning Profile) ───── */}
+      {pid && (
+        <Card
+          style={{ marginBottom: 22 }}
+          title={
+            <div className="row" style={{ gap: 8, alignItems: "center" }}>
+              <Icon name="sparkles" size={18} style={{ color: "var(--sa-primary)" }} />
+              <span>AI Content Intelligence — {brandName}</span>
+              <Pill tone="violet">Learning Profile</Pill>
+              {intelLoading && <Spinner />}
+            </div>
+          }
+          sub="Persistent learnings extracted from historical posts, format performance, recurring weaknesses & improvement priorities."
+          action={
+            <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+              <Segmented
+                value={intelPlatform}
+                onChange={setIntelPlatform}
+                options={[
+                  { value: "instagram", label: "Instagram" },
+                  { value: "facebook", label: "Facebook" },
+                  { value: "youtube", label: "YouTube" },
+                ]}
+              />
+              <Btn
+                size="sm"
+                variant="primary"
+                icon="refresh"
+                loading={syncJob?.state === "active" || syncJob?.state === "waiting"}
+                onClick={handleSyncIntelligence}
+              >
+                {syncJob?.state === "active" ? `Analyzing (${syncJob.progress || 0}%)` : "Sync & Analyze History"}
+              </Btn>
+            </div>
+          }
+        >
+          {!intelProfile || intelProfile.totalPostsAnalyzed === 0 ? (
+            <div
+              style={{
+                padding: "18px 20px",
+                borderRadius: 12,
+                background: "var(--sa-bg)",
+                border: "1px dashed var(--sa-border)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 12,
+              }}
+            >
+              <div>
+                <b style={{ fontSize: 14 }}>No Content Learning Profile built for {brandName} ({intelPlatform}) yet</b>
+                <p className="small muted" style={{ margin: "4px 0 0" }}>
+                  Click &quot;Sync &amp; Analyze History&quot; to evaluate published posts across 6 quality dimensions and uncover winning patterns.
+                </p>
+              </div>
+              <Btn size="sm" variant="grad" icon="sparkles" onClick={handleSyncIntelligence}>
+                Run First Analysis
+              </Btn>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 16 }}>
+              {/* KPI Strip */}
+              <div className="sa-grid g-4">
+                <div className="sa-card sa-mini">
+                  <div className="label">Posts Analyzed</div>
+                  <div className="value">{intelProfile.totalPostsAnalyzed}</div>
+                  <div className="small muted">Historical dataset</div>
+                </div>
+                <div className="sa-card sa-mini">
+                  <div className="label">Avg Quality Score</div>
+                  <div className="value" style={{ color: "var(--sa-primary)" }}>{intelProfile.avgQualityScore || 0}/100</div>
+                  <div className="small muted">6-dimension average</div>
+                </div>
+                <div className="sa-card sa-mini">
+                  <div className="label">Avg Reach</div>
+                  <div className="value">{intelProfile.avgReach != null ? Number(intelProfile.avgReach).toLocaleString() : "—"}</div>
+                  <div className="small muted">Per published post</div>
+                </div>
+                <div className="sa-card sa-mini">
+                  <div className="label">Avg Engagement</div>
+                  <div className="value" style={{ color: "#10b981" }}>
+                    {intelProfile.avgEngagement != null ? Number(intelProfile.avgEngagement).toLocaleString() : "—"}
+                  </div>
+                  <div className="small muted">Interactions / post</div>
+                </div>
+              </div>
+
+              {/* Patterns / Weaknesses / Priorities / Format & Quality Trend */}
+              <div className="sa-grid g-2">
+                <div style={{ padding: 14, borderRadius: 12, background: "#f2fbf7", border: "1px solid #bbf7d0", display: "grid", gap: 8 }}>
+                  <b style={{ fontSize: 13.5, color: "#15803d" }}>Successful Patterns &amp; Strengths</b>
+                  {(intelProfile.successfulPatterns?.length ? intelProfile.successfulPatterns : intelProfile.strengths || [])
+                    .slice(0, 4)
+                    .map((item, idx) => (
+                      <div key={idx} className="row" style={{ gap: 6, alignItems: "flex-start" }}>
+                        <Icon name="check" size={14} style={{ color: "#16a34a", marginTop: 2, flexShrink: 0 }} />
+                        <span className="small">{item}</span>
+                      </div>
+                    ))}
+                  {intelProfile.audiencePreferences?.length > 0 && (
+                    <small className="muted" style={{ marginTop: 4 }}>
+                      <b>Audience prefers:</b> {intelProfile.audiencePreferences.slice(0, 2).join(" · ")}
+                    </small>
+                  )}
+                </div>
+
+                <div style={{ padding: 14, borderRadius: 12, background: "#fffaf0", border: "1px solid #fde68a", display: "grid", gap: 8 }}>
+                  <b style={{ fontSize: 13.5, color: "#b45309" }}>Recurring Weaknesses &amp; Priorities</b>
+                  {(intelProfile.improvementPriorities?.length ? intelProfile.improvementPriorities : intelProfile.weaknesses || [])
+                    .slice(0, 4)
+                    .map((item, idx) => (
+                      <div key={idx} className="row" style={{ gap: 6, alignItems: "flex-start" }}>
+                        <Icon name="arrowRight" size={14} style={{ color: "#d97706", marginTop: 2, flexShrink: 0 }} />
+                        <span className="small">{item}</span>
+                      </div>
+                    ))}
+                  {intelProfile.recurringMistakes?.length > 0 && (
+                    <small className="muted" style={{ marginTop: 4 }}>
+                      <b>Watch out for:</b> {intelProfile.recurringMistakes.slice(0, 2).join(" · ")}
+                    </small>
+                  )}
+                </div>
+              </div>
+
+              {/* Best Formats + Quality Trend + Next Post Action */}
+              <div className="sa-grid g-2">
+                <div style={{ padding: 14, borderRadius: 12, background: "var(--sa-bg)", border: "1px solid var(--sa-border)", display: "grid", gap: 8 }}>
+                  <b style={{ fontSize: 13.5 }}>Best-Performing Formats</b>
+                  {(intelProfile.formatBreakdown || []).length === 0 ? (
+                    <span className="small muted">Run sync on more formats to compare reels, carousels &amp; images.</span>
+                  ) : (
+                    (intelProfile.formatBreakdown || []).map((fmt) => (
+                      <div key={fmt.format} className="row between" style={{ fontSize: 12.5, padding: "4px 0", borderBottom: "1px dashed var(--sa-border)" }}>
+                        <span><b style={{ textTransform: "capitalize" }}>{fmt.format}</b> ({fmt.postCount} posts)</span>
+                        <span className="muted">
+                          Quality <b>{fmt.avgQualityScore}/100</b>
+                          {fmt.avgEngagement != null ? ` · Avg Eng ${fmt.avgEngagement}` : ""}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div style={{ padding: 14, borderRadius: 12, background: "var(--sa-bg)", border: "1px solid var(--sa-border)", display: "grid", gap: 8 }}>
+                  <div className="row between">
+                    <b style={{ fontSize: 13.5 }}>Content Quality Trend</b>
+                    <Btn
+                      size="sm"
+                      variant="primary"
+                      icon="sparkles"
+                      onClick={() => handleImproveInStudio(activeIntelPost || intelPosts[0] || null)}
+                    >
+                      Create Improved Post in Studio
+                    </Btn>
+                  </div>
+                  {(intelProfile.qualityTrend || []).length === 0 ? (
+                    <span className="small muted">Not enough dated posts for trend yet.</span>
+                  ) : (
+                    <div style={{ display: "flex", gap: 8, alignItems: "flex-end", height: 68, paddingTop: 6 }}>
+                      {intelProfile.qualityTrend.slice(-8).map((pt, idx) => (
+                        <div key={pt.postId || idx} style={{ flex: 1, display: "grid", gap: 4, justifyItems: "center" }} title={`${pt.label}: Quality ${pt.qualityScore}/100`}>
+                          <div
+                            style={{
+                              width: "100%",
+                              maxWidth: 26,
+                              height: `${Math.max(18, Math.round((pt.qualityScore || 50) * 0.45))}px`,
+                              borderRadius: 6,
+                              background: "var(--sa-primary)",
+                              opacity: 0.75 + (idx / 30),
+                            }}
+                          />
+                          <small className="muted" style={{ fontSize: 10 }}>{pt.qualityScore}</small>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* ───── Friendly Banner if Active Project Has 0 Posts ───── */}
       {viewScope === "project" && projectPostsCount === 0 && (
@@ -781,22 +1098,99 @@ export default function PostAnalyst() {
                 )}
               </Card>
 
-              {/* AI Post-Mortem Diagnoser (Based on Real Caption & Performance) */}
+              {/* AI Content Intelligence: 6-Dimension Post Scorecard & Peer Comparison */}
+              {activeIntelPost?.analysis && (
+                <Card
+                  title={
+                    <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                      <Icon name="sparkles" size={16} style={{ color: "var(--sa-primary)" }} />
+                      <span>6-Dimension AI Content Quality Audit</span>
+                      <Pill tone={activeIntelPost.analysis.overallQualityScore >= 75 ? "green" : "amber"}>
+                        Score {activeIntelPost.analysis.overallQualityScore}/100
+                      </Pill>
+                    </div>
+                  }
+                  sub="Evaluated independently across hook, content value, visual readability, audience relevance, CTA & clarity."
+                  action={
+                    <Btn size="sm" variant="primary" icon="sparkles" onClick={() => handleImproveInStudio(activeIntelPost)}>
+                      Improve This Post in Studio
+                    </Btn>
+                  }
+                >
+                  <div className="sa-grid g-3" style={{ gap: 10 }}>
+                    {DIMENSION_META.map(({ key, label }) => {
+                      const dim = activeIntelPost.analysis.dimensions?.[key] || {};
+                      const sc = Number(dim.score ?? 0);
+                      return (
+                        <div key={key} style={{ padding: "10px 12px", borderRadius: 10, background: "var(--sa-bg)", border: "1px solid var(--sa-border)" }}>
+                          <div className="row between" style={{ marginBottom: 4 }}>
+                            <b style={{ fontSize: 12.5 }}>{label}</b>
+                            <Pill tone={sc >= 75 ? "green" : sc >= 55 ? "amber" : "red"}>{sc}/100</Pill>
+                          </div>
+                          {dim.reason && <small className="muted" style={{ fontSize: 11.5, lineHeight: 1.4 }}>{dim.reason}</small>}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {postComparison && postComparison.comparableCount > 0 && (
+                    <div
+                      style={{
+                        marginTop: 14,
+                        padding: "10px 14px",
+                        borderRadius: 10,
+                        background: "rgba(99,102,241,0.06)",
+                        border: "1px solid rgba(99,102,241,0.2)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: 10,
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <span><b>Peer Comparison</b> (vs {postComparison.comparableCount} comparable posts):</span>
+                      <span>
+                        Reach:{" "}
+                        <b style={{ color: (postComparison.deltaPct?.reach ?? 0) >= 0 ? "#16a34a" : "#d97706" }}>
+                          {postComparison.deltaPct?.reach != null ? `${postComparison.deltaPct.reach >= 0 ? "+" : ""}${postComparison.deltaPct.reach}%` : "N/A"}
+                        </b>
+                      </span>
+                      <span>
+                        Engagement:{" "}
+                        <b style={{ color: (postComparison.deltaPct?.engagement ?? 0) >= 0 ? "#16a34a" : "#d97706" }}>
+                          {postComparison.deltaPct?.engagement != null ? `${postComparison.deltaPct.engagement >= 0 ? "+" : ""}${postComparison.deltaPct.engagement}%` : "N/A"}
+                        </b>
+                      </span>
+                      <span>
+                        Quality Delta:{" "}
+                        <b style={{ color: (postComparison.deltaPct?.qualityScore ?? 0) >= 0 ? "#16a34a" : "#d97706" }}>
+                          {postComparison.deltaPct?.qualityScore != null ? `${postComparison.deltaPct.qualityScore >= 0 ? "+" : ""}${postComparison.deltaPct.qualityScore}%` : "N/A"}
+                        </b>
+                      </span>
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              {/* AI Post-Mortem Diagnoser (Based on Grounded Intelligence or Fallback) */}
               <div className="sa-grid g-2">
                 <div className="sa-card" style={{ background: "linear-gradient(180deg,#f2fbf7,#fff)" }}>
                   <div className="row" style={{ marginBottom: 12 }}>
                     <span className="sa-ic tone-green"><Icon name="thumbsUp" size={18} /></span>
                     <h3 style={{ fontSize: 18 }}>Why it performed well</h3>
                   </div>
-                  {[
-                    ["First-Line Hook", "Directly captured attention in the opening sentence."],
-                    ["Hashtag Distribution", `${stats?.hashtags?.length || 4} targeted discovery hashtags used.`],
-                    ["Clean Media Ratio", "Structured layout optimized for mobile Instagram feed scrolling."],
-                    ["Call to Action", "Included a clear invitation to explore or learn more."],
-                  ].map(([a, b]) => (
+                  {(activeIntelPost?.analysis?.whatWorked?.length
+                    ? activeIntelPost.analysis.whatWorked.map((item) => [item, "Observed in post analysis"])
+                    : [
+                        ["First-Line Hook", "Directly captured attention in the opening sentence."],
+                        ["Hashtag Distribution", `${stats?.hashtags?.length || 4} targeted discovery hashtags used.`],
+                        ["Clean Media Ratio", "Structured layout optimized for mobile Instagram feed scrolling."],
+                        ["Call to Action", "Included a clear invitation to explore or learn more."],
+                      ]
+                  ).map(([a, b]) => (
                     <div key={a} className="row" style={{ alignItems: "flex-start", padding: "6px 0" }}>
                       <Icon name="check" size={16} style={{ color: "var(--sa-green)", marginTop: 2 }} />
-                      <span className="small"><b className="strong">{a}</b> — {b}</span>
+                      <span className="small"><b className="strong">{a}</b>{activeIntelPost?.analysis?.whatWorked?.length ? "" : ` — ${b}`}</span>
                     </div>
                   ))}
                 </div>
@@ -806,14 +1200,17 @@ export default function PostAnalyst() {
                     <span className="sa-ic tone-amber"><Icon name="target" size={18} /></span>
                     <h3 style={{ fontSize: 18 }}>Next optimization tips</h3>
                   </div>
-                  {[
-                    ["Ask an Open-Ended Question", "Add a question in the last line of caption to invite direct comments."],
-                    ["Share to Instagram Story", "Amplify initial 24h discovery by adding this post to Stories."],
-                    ["Repurpose into a Reel", "Convert this post's topic into short-form video for 2x reach."],
-                  ].map(([a, b]) => (
+                  {(activeIntelPost?.analysis?.improvements?.length
+                    ? activeIntelPost.analysis.improvements.map((item) => [item, ""])
+                    : [
+                        ["Ask an Open-Ended Question", "Add a question in the last line of caption to invite direct comments."],
+                        ["Share to Instagram Story", "Amplify initial 24h discovery by adding this post to Stories."],
+                        ["Repurpose into a Reel", "Convert this post's topic into short-form video for 2x reach."],
+                      ]
+                  ).map(([a, b]) => (
                     <div key={a} className="row" style={{ alignItems: "flex-start", padding: "6px 0" }}>
                       <Icon name="arrowRight" size={16} style={{ color: "var(--sa-amber)", marginTop: 2 }} />
-                      <span className="small"><b className="strong">{a}</b> — {b}</span>
+                      <span className="small"><b className="strong">{a}</b>{b ? ` — ${b}` : ""}</span>
                     </div>
                   ))}
                 </div>
@@ -824,20 +1221,30 @@ export default function PostAnalyst() {
                 <span className="sa-banner-ic"><Icon name="sparkles" size={22} /></span>
                 <div className="sa-banner-body">
                   <h4>Next best action for {brandName}</h4>
-                  <p>Create a follow-up post expanding on this topic to convert your engaged audience into customers.</p>
+                  <p>Create an improved post in Studio using learnings from this published post.</p>
                 </div>
                 <Btn onClick={() => navigate("/app/repurpose")}>Repurpose</Btn>
                 <Btn
                   variant="primary"
                   onClick={() =>
-                    navigate("/app/studio", {
-                      state: {
-                        prompt: `Follow-up to "${stats?.title}": Highlight practical benefits and engage audience.`,
-                      },
-                    })
+                    handleImproveInStudio(
+                      activeIntelPost || {
+                        sourcePostId: activePost?._id,
+                        externalMediaId: activeMediaId,
+                        platform: activePost?.platform || "instagram",
+                        hook: stats?.title,
+                        caption: stats?.caption || activePost?.caption || "",
+                        metrics: {
+                          likes: stats?.likes ?? 0,
+                          comments: stats?.commentsCount ?? 0,
+                          reach: stats?.reach ?? null,
+                          engagementRate: stats?.engRate ? parseFloat(stats.engRate) : null,
+                        },
+                      }
+                    )
                   }
                 >
-                  Create Follow-up in Studio
+                  Create Improved Post in Studio
                 </Btn>
               </div>
             </div>

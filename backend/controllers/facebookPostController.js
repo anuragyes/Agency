@@ -135,7 +135,7 @@ const researchFromBrief = async (req, res, next) => {
 // ───────── POST /posts/generate ─────────
 const generatePost = async (req, res, next) => {
     try {
-        const { productId, productProfile: profileInBody, brief: briefInBody, research: researchInBody, userPrompt = "" } = req.body || {};
+        const { productId, productProfile: profileInBody, brief: briefInBody, research: researchInBody, userPrompt = "", referencePost = null } = req.body || {};
         const briefMode = briefInBody && typeof briefInBody === "object";
         const contentType = facebookFormat(req.body?.contentType || briefInBody?.formatHint || "image");
 
@@ -146,8 +146,8 @@ const generatePost = async (req, res, next) => {
         const brief = briefMode ? cleanBrief(briefInBody, productProfile) : null;
         const research = hasResearch(researchInBody) ? researchInBody : brief ? await researchFacebookFromBrief({ brief }) : null;
 
-        // Closed-loop past performance intelligence (runs 100% behind the scenes)
-        const performanceLearnings = await getPastPostPerformanceLearnings({ productId, platform: "facebook" });
+        // Closed-loop past performance intelligence (runs 100% behind the scenes or uses selected referencePost)
+        const performanceLearnings = await getPastPostPerformanceLearnings({ productId, platform: "facebook", referencePost });
 
         const content = await generateFacebookPost({ brief, productProfile, research, contentType, userPrompt, stats, performanceLearnings });
 

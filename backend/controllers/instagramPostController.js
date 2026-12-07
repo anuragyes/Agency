@@ -248,7 +248,7 @@ const applyLiveHashtags = async (req, res, next) => {
 //               then POST /posts/:id/live-hashtags swaps in the live hashtags
 const generatePost = async (req, res, next) => {
     try {
-        const { productId, productProfile: profileInBody, instagramResearch, brief: briefInBody, research: researchInBody, deferResearch = false, userPrompt = "" } = req.body || {};
+        const { productId, productProfile: profileInBody, instagramResearch, brief: briefInBody, research: researchInBody, deferResearch = false, userPrompt = "", referencePost = null } = req.body || {};
         // Studio flow: the researcher picks the format from the JSON's formatHint (user doesn't choose)
         const contentType = req.body?.contentType || (briefInBody ? instagramFormat(briefInBody.formatHint) : "image");
 
@@ -266,8 +266,8 @@ const generatePost = async (req, res, next) => {
         const stats = {};
         let content, brief = null, research;
 
-        // Closed-loop past performance intelligence (runs 100% behind the scenes)
-        const performanceLearnings = await getPastPostPerformanceLearnings({ productId, platform: "instagram" });
+        // Closed-loop past performance intelligence (runs 100% behind the scenes or uses selected referencePost)
+        const performanceLearnings = await getPastPostPerformanceLearnings({ productId, platform: "instagram", referencePost });
 
         if (briefMode) {
             // 2a. Studio flow — the Instagram researcher works ONLY from the JSON + live research

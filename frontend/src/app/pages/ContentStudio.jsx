@@ -23,10 +23,12 @@ import CreateProjectModal from "../ui/CreateProjectModal";
 import BrandKnowledgeModal from "../ui/BrandKnowledgeModal";
 import WeeklyPlannerView from "../ui/WeeklyPlannerView";
 import MentionAccountsBox from "../ui/MentionAccountsBox";
+import DraftIntelligencePanel from "../ui/DraftIntelligencePanel";
 import { useWorkspace } from "../store";
 import {
   STUDIO_PLATFORMS,
   createBrief,
+  getIntelligencePosts,
   postApi,
   readStudioFlow,
   saveStudioFlow,
@@ -103,6 +105,7 @@ const EMPTY = {
   error: "",
   researchJob: null,
   draft: null,
+  referencePost: null,
 };
 
 const POLL_MS = 1500;
@@ -118,6 +121,45 @@ export default function ContentStudio() {
   const pid = current?._id;
 
   const [flow, setFlowState] = useState(() => ({ ...EMPTY, ...(readStudioFlow(pid) || {}) }));
+  const [refPickerOpen, setRefPickerOpen] = useState(false);
+  const [refPosts, setRefPosts] = useState([]);
+  const [refLoading, setRefLoading] = useState(false);
+
+  useEffect(() => {
+    if (!pid) return;
+    try {
+      const raw = sessionStorage.getItem(`sociva.studioRefPost.${pid}`);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      sessionStorage.removeItem(`sociva.studioRefPost.${pid}`);
+      if (parsed) {
+        setFlowState((prev) => {
+          const next = { ...prev, referencePost: parsed };
+          saveStudioFlow(pid, next);
+          return next;
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [pid]);
+
+  const openRefPicker = async () => {
+    if (!pid) {
+      toast("Please select a project first.", "error");
+      return;
+    }
+    setRefPickerOpen(true);
+    setRefLoading(true);
+    try {
+      const res = await getIntelligencePosts(pid, flow.platform || "instagram");
+      setRefPosts(res?.data || []);
+    } catch (e) {
+      toast(e.message || "Could not load published posts for this project.", "error");
+    } finally {
+      setRefLoading(false);
+    }
+  };
   const [busy, setBusy] = useState(""); // "pipeline" | "revise" | "approve" | "publish" | "schedule" | "upload"
   const [uploadingFile, setUploadingFile] = useState(null);
   const [pipelineStage, setPipelineStage] = useState(0); // 1: optimize, 2: brief, 3: research, 4: post
@@ -294,6 +336,7 @@ export default function ContentStudio() {
           brief: optimizedBrief,
           contentType: flow.format,
           deferResearch: true,
+          referencePost: flow.referencePost || null,
         }).then((g) => {
           if (run.current === myRun) setFlow({ draft: g.data, postUsage: g.usage });
           return g;
@@ -335,6 +378,7 @@ export default function ContentStudio() {
           brief: optimizedBrief,
           research: res,
           contentType: flow.format,
+          referencePost: flow.referencePost || null,
         });
         generatedPostDoc = g.data;
       }
@@ -1141,6 +1185,78 @@ export default function ContentStudio() {
                 </span>
               </label>
 
+              {/* AI Content Intelligence: Previous Post Reference Picker (Project-Scoped) */}
+              <div
+                style={{
+                  padding: "14px 16px",
+                  borderRadius: 14,
+                  border: "1px solid rgba(99,102,241,0.22)",
+                  background: "rgba(99,102,241,0.04)",
+                  display: "grid",
+                  gap: 10,
+                }}
+              >
+                <div className="row between wrap" style={{ gap: 10, alignItems: "center" }}>
+                  <div>
+                    <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                      <Icon name="sparkles" size={16} style={{ color: "var(--sa-primary)" }} />
+                      <b style={{ fontSize: 13.5 }}>Improve from Previous Published Post</b>
+                      <Pill tone="violet">Project Only</Pill>
+                    </div>
+                    <small className="muted" style={{ display: "block", marginTop: 2 }}>
+                      Pick one published post from <b>{brandName}</b> on the same topic so AI learns its metrics, wins &amp; mistakes.
+                    </small>
+                  </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <Btn size="sm" variant="outline" icon="layers" onClick={openRefPicker}>
+                      {flow.referencePost ? "Change Post" : "Select Previous Post"}
+                    </Btn>
+                    {flow.referencePost && (
+                      <Btn size="sm" variant="ghost" onClick={() => setFlow({ referencePost: null })}>
+                        Clear
+                      </Btn>
+                    )}
+                  </div>
+                </div>
+
+                {flow.referencePost && (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      background: "#fff",
+                      border: "1px solid var(--sa-border)",
+                      display: "grid",
+                      gap: 6,
+                    }}
+                  >
+                    <div className="row between wrap" style={{ gap: 8, alignItems: "center" }}>
+                      <div className="row" style={{ gap: 8, alignItems: "center", minWidth: 0 }}>
+                        <PlatformIcon platform={flow.referencePost.platform || platform.key} size={15} />
+                        <b style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {flow.referencePost.hook || (flow.referencePost.caption || "").split("\n")[0] || "Selected Post"}
+                        </b>
+                      </div>
+                      <div className="row wrap" style={{ gap: 6 }}>
+                        {flow.referencePost.analysis?.overallQualityScore != null && (
+                          <Pill tone="blue">Quality {flow.referencePost.analysis.overallQualityScore}/100</Pill>
+                        )}
+                        <Pill tone="gray">❤️ {flow.referencePost.metrics?.likes ?? 0}</Pill>
+                        <Pill tone="gray">💬 {flow.referencePost.metrics?.comments ?? 0}</Pill>
+                        {flow.referencePost.metrics?.reach != null && (
+                          <Pill tone="gray">👁️ {flow.referencePost.metrics.reach}</Pill>
+                        )}
+                      </div>
+                    </div>
+                    {flow.referencePost.analysis?.improvements?.length > 0 && (
+                      <small className="muted" style={{ fontSize: 12 }}>
+                        <b>Focus improvements:</b> {flow.referencePost.analysis.improvements.slice(0, 2).join(" · ")}
+                      </small>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Step 1 Footer Action */}
               <div className="sa-step-foot">
                 <span className="small muted">
@@ -1806,6 +1922,53 @@ export default function ContentStudio() {
                       </div>
                     )}
 
+                    {/* AI Content Intelligence Evaluation Panel (Non-destructive Review) */}
+                    <DraftIntelligencePanel
+                      productId={pid}
+                      platform={platform.key}
+                      draft={content}
+                      referencePost={flow.referencePost}
+                      disabled={activePost.status === "published"}
+                      onApplyHook={(hookText) => {
+                        if (platform.key === "youtube") {
+                          updateContent({ title: hookText, hooks: [hookText, ...(content.hooks || []).slice(1)] });
+                          return;
+                        }
+                        const lines = String(content.caption || "").split("\n");
+                        const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+                        const rest = firstNonEmpty >= 0 ? lines.slice(firstNonEmpty + 1).join("\n").trim() : "";
+                        updateContent({
+                          caption: rest ? `${hookText}\n\n${rest}` : hookText,
+                          hooks: [hookText, ...(content.hooks || []).slice(1)],
+                        });
+                      }}
+                      onApplyCaption={(nextCaption) =>
+                        updateContent(platform.key === "youtube" ? { description: nextCaption } : { caption: nextCaption })
+                      }
+                      onApplyCta={(ctaText) => {
+                        if (platform.key === "youtube") {
+                          const cur = String(content.description || "").trim();
+                          const next = cur.includes(ctaText) ? cur : `${cur}\n\n${ctaText}`.trim();
+                          updateContent({ description: next });
+                          return;
+                        }
+                        const cur = String(content.caption || "").trim();
+                        const next = cur.includes(ctaText) ? cur : `${cur}\n\n${ctaText}`.trim();
+                        updateContent({ caption: next, callToAction: ctaText });
+                      }}
+                      onApplyHashtags={(tags) => {
+                        if (platform.key === "youtube") {
+                          const cleanTags = Array.from(new Set((tags || []).map((t) => String(t).replace(/^#/, "")))).slice(0, 10);
+                          updateContent({ tags: cleanTags });
+                          return;
+                        }
+                        const clean = Array.from(
+                          new Set((tags || []).map((t) => (String(t).startsWith("#") ? String(t) : `#${t}`)))
+                        ).slice(0, pm.maxTags || 8);
+                        updateContent({ hashtags: clean });
+                      }}
+                    />
+
                     {/* Mention Accounts / Pages (Before Approve & Publish) */}
                     <MentionAccountsBox
                       platform={platform.key}
@@ -2101,6 +2264,98 @@ export default function ContentStudio() {
         productName={brandName}
         onUpdated={refreshProducts}
       />
+
+      <Modal
+        open={refPickerOpen}
+        onClose={() => setRefPickerOpen(false)}
+        title={`Previous Published Posts — ${brandName}`}
+        sub={`Select a published post from ${brandName} on this topic to carry its wins, mistakes & metrics into your new post.`}
+      >
+        <div style={{ display: "grid", gap: 12, maxHeight: "62vh", overflowY: "auto" }}>
+          {refLoading ? (
+            <div className="row center" style={{ padding: 28, gap: 10 }}>
+              <Spinner />
+              <span className="muted small">Loading published posts for {brandName}...</span>
+            </div>
+          ) : refPosts.length === 0 ? (
+            <div style={{ padding: 24, textAlign: "center", border: "1px dashed var(--sa-border)", borderRadius: 12 }}>
+              <p className="strong" style={{ margin: "0 0 6px" }}>No published posts found for {brandName}</p>
+              <small className="muted">
+                Publish a post for this project first, or run Sync &amp; Analyze History inside AI Post Analyst.
+              </small>
+            </div>
+          ) : (
+            refPosts.map((rp) => {
+              const isChosen =
+                flow.referencePost &&
+                String(flow.referencePost.sourcePostId || flow.referencePost.externalMediaId) ===
+                  String(rp.sourcePostId || rp.externalMediaId);
+              const q = rp.analysis?.overallQualityScore;
+              return (
+                <button
+                  key={String(rp.sourcePostId || rp.externalMediaId)}
+                  type="button"
+                  onClick={() => {
+                    setFlow({ referencePost: rp });
+                    setRefPickerOpen(false);
+                    toast("Previous post attached! AI will improve upon it during generation & review.", "success");
+                  }}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "12px 14px",
+                    borderRadius: 12,
+                    border: isChosen ? "1.5px solid var(--sa-primary)" : "1px solid var(--sa-border)",
+                    background: isChosen ? "rgba(99,102,241,0.06)" : "#fff",
+                    cursor: "pointer",
+                    display: "grid",
+                    gap: 6,
+                  }}
+                >
+                  <div className="row between wrap" style={{ gap: 8, alignItems: "center" }}>
+                    <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                      <PlatformIcon platform={rp.platform || "instagram"} size={15} />
+                      <b style={{ fontSize: 13.5 }}>
+                        {(rp.hook || (rp.caption || "").split("\n")[0] || "Untitled Post").slice(0, 75)}
+                      </b>
+                    </div>
+                    <div className="row wrap" style={{ gap: 6 }}>
+                      {q != null && <Pill tone={q >= 75 ? "green" : q >= 55 ? "amber" : "blue"}>Quality {q}/100</Pill>}
+                      <Pill tone="gray">❤️ {rp.metrics?.likes ?? 0}</Pill>
+                      <Pill tone="gray">💬 {rp.metrics?.comments ?? 0}</Pill>
+                      {rp.metrics?.reach != null && <Pill tone="gray">👁️ {rp.metrics.reach}</Pill>}
+                    </div>
+                  </div>
+                  {rp.caption && (
+                    <small className="muted" style={{ fontSize: 12, lineHeight: 1.4 }}>
+                      {rp.caption.slice(0, 140)}{rp.caption.length > 140 ? "..." : ""}
+                    </small>
+                  )}
+                  {(rp.analysis?.mistakes?.length > 0 || rp.analysis?.improvements?.length > 0) && (
+                    <div className="row wrap" style={{ gap: 6, marginTop: 2 }}>
+                      {(rp.analysis.improvements || rp.analysis.mistakes).slice(0, 2).map((item, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            fontSize: 11,
+                            background: "#fffbeb",
+                            color: "#b45309",
+                            border: "1px solid #fde68a",
+                            borderRadius: 6,
+                            padding: "2px 7px",
+                          }}
+                        >
+                          Tip: {item}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }
