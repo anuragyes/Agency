@@ -42,6 +42,7 @@ const emitSocketUpdate = (planId, slot) => {
         caption: slot.caption,
         hashtags: slot.hashtags,
         mediaUrls: slot.mediaUrls,
+        imageSource: slot.imageSource || "ai",
         isApproved: slot.isApproved,
         error: slot.error,
       });
@@ -193,6 +194,48 @@ const saveImageToUploads = async (buffer, slotId) => {
   return `${getBackendUrl()}/uploads/weekly/${filename}`;
 };
 
+const MIME_EXT = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+};
+
+/**
+ * Save user-uploaded product photo/video buffer from PC for a weekly sprint slot
+ */
+const saveUploadedSlotMedia = async (buffer, { slotId, mimeType = "image/jpeg", baseUrl = "" } = {}) => {
+  const cleanMime = String(mimeType || "").split(";")[0].trim().toLowerCase();
+  const ext = MIME_EXT[cleanMime] || (cleanMime.startsWith("video/") ? "mp4" : "jpg");
+  const isVideo = cleanMime.startsWith("video/");
+  const filename = `device_${slotId}_${crypto.randomBytes(4).toString("hex")}.${ext}`;
+
+  if (cloudStorage.isConfigured()) {
+    try {
+      const up = await cloudStorage.uploadBuffer(buffer, {
+        folder: "weekly",
+        resourceType: isVideo ? "video" : "image",
+        mimeType: cleanMime || "image/jpeg",
+        filename,
+      });
+      if (up?.url) return up.url;
+    } catch (err) {
+      console.warn("[WeeklyPlanService] Cloudinary device upload failed, falling back to disk:", err.message);
+    }
+  }
+
+  const filepath = path.join(UPLOAD_DIR, filename);
+  await fs.promises.writeFile(filepath, buffer);
+  const hostBase = (process.env.PUBLIC_BASE_URL || baseUrl || getBackendUrl()).replace(/\/$/, "");
+  return `${hostBase}/uploads/weekly/${filename}`;
+};
+
+const hasDeviceMedia = (slot) =>
+  slot?.imageSource === "device" && Array.isArray(slot?.mediaUrls) && slot.mediaUrls.length > 0;
+
 /**
  * Generate high-converting caption + hashtags for a slot using LLM
  */
@@ -239,97 +282,103 @@ Rules:
 };
 
 /**
- * Process a single slot: generate copy + image, update MongoDB, and emit Socket.IO
+ * Process a single slot: generate copy + image (or preserve user's device image),
+ * update MongoDB, and emit Socket.IO.
  */
-const processSingleSlot = async (planId, slot, productProfile) => {
+const processSingleSlot = async (planId, slot, productProfile, { forceAiImage = false } = {}) => {
   try {
     // 1. Generate Caption & Hashtags
     const { caption, hashtags } = await generateSlotCaption({ slot, productProfile });
 
-    // 2. Resolve Brand Profile for Layer 2 Typography & Colors
-    const brand = resolveBrandProfile(productProfile);
+    const preserveDeviceMedia = !forceAiImage && hasDeviceMedia(slot);
+    let mediaUrls = preserveDeviceMedia ? [...slot.mediaUrls] : [];
+    let imageSource = preserveDeviceMedia ? "device" : "ai";
+    let lastQualityReport = preserveDeviceMedia ? null : null;
 
-    // 3. Generate Image(s) using Two-Layer Pipeline (AI Visual + Programmatic Typography)
-    const mediaUrls = [];
-    let lastQualityReport = null;
-    const imageCount = slot.format === "carousel" ? 3 : 1;
-    const isReel = slot.format === "reel";
-    const aspectRatio = isReel ? "9:16" : "1:1";
+    if (!preserveDeviceMedia) {
+      // 2. Resolve Brand Profile for Layer 2 Typography & Colors
+      const brand = resolveBrandProfile(productProfile);
 
-    for (let i = 0; i < imageCount; i++) {
-      const slidePrompt = slot.format === "carousel"
-        ? `${slot.imagePrompt}, scene ${i + 1} of 3, commercial aesthetic`
-        : slot.imagePrompt;
+      // 3. Generate Image(s) using Two-Layer Pipeline (AI Visual + Programmatic Typography)
+      const imageCount = slot.format === "carousel" ? 3 : 1;
+      const isReel = slot.format === "reel";
+      const aspectRatio = isReel ? "9:16" : "1:1";
 
-      // Layer 1: Clean background visual
-      const rawVisualBuffer = await generateImageBuffer(slidePrompt, slot.format, slot.dayName, slot.topic, productProfile);
+      for (let i = 0; i < imageCount; i++) {
+        const slidePrompt = slot.format === "carousel"
+          ? `${slot.imagePrompt}, scene ${i + 1} of 3, commercial aesthetic`
+          : slot.imagePrompt;
 
-      // Layer 2: Determine slide-specific typography content
-      let slideContent;
-      if (slot.format === "carousel") {
-        if (i === 0) {
-          // Slide 1: Cover Slide
+        // Layer 1: Clean background visual
+        const rawVisualBuffer = await generateImageBuffer(slidePrompt, slot.format, slot.dayName, slot.topic, productProfile);
+
+        // Layer 2: Determine slide-specific typography content
+        let slideContent;
+        if (slot.format === "carousel") {
+          if (i === 0) {
+            // Slide 1: Cover Slide
+            slideContent = {
+              kicker: `${slot.dayName} · Swipe →`,
+              headline: slot.topic,
+              subline: slot.hook,
+              cta: "Swipe to learn",
+            };
+          } else if (i === 1) {
+            // Slide 2: Myth / Fact / Key Breakdown
+            const captionBullets = caption
+              .split("\n")
+              .filter((l) => l.trim().startsWith("•") || l.trim().startsWith("-") || l.trim().startsWith("*") || /^(?:myth|fact|tip):/i.test(l.trim()))
+              .map((l) => l.replace(/^[•\-\*]\s*/, "").trim())
+              .filter(Boolean);
+
+            const bullets = captionBullets.length >= 2
+              ? captionBullets.slice(0, 3)
+              : [
+                  `Point 1: ${(slot.topic || "Understanding key facts").slice(0, 42)}`,
+                  `Point 2: ${(slot.hook || "Scientific research shows clear benefits").slice(0, 48)}`,
+                ];
+
+            slideContent = {
+              kicker: "Deep Dive",
+              headline: (slot.topic || "Key Insights").slice(0, 36),
+              bullets,
+              cta: "Next slide →",
+            };
+          } else {
+            // Slide 3: Conclusion & Brand CTA
+            slideContent = {
+              kicker: "Summary",
+              headline: `Action Plan · ${brand.brandName}`,
+              subline: "Save this post and follow for daily actionable strategies.",
+              cta: "Save & Share",
+            };
+          }
+        } else {
+          // Single Image or Reel
           slideContent = {
-            kicker: `${slot.dayName} · Swipe →`,
+            kicker: slot.dayName,
             headline: slot.topic,
             subline: slot.hook,
-            cta: "Swipe to learn",
-          };
-        } else if (i === 1) {
-          // Slide 2: Myth / Fact / Key Breakdown
-          const captionBullets = caption
-            .split("\n")
-            .filter((l) => l.trim().startsWith("•") || l.trim().startsWith("-") || l.trim().startsWith("*") || /^(?:myth|fact|tip):/i.test(l.trim()))
-            .map((l) => l.replace(/^[•\-\*]\s*/, "").trim())
-            .filter(Boolean);
-
-          const bullets = captionBullets.length >= 2
-            ? captionBullets.slice(0, 3)
-            : [
-                `Point 1: ${(slot.topic || "Understanding key facts").slice(0, 42)}`,
-                `Point 2: ${(slot.hook || "Scientific research shows clear benefits").slice(0, 48)}`,
-              ];
-
-          slideContent = {
-            kicker: "Deep Dive",
-            headline: (slot.topic || "Key Insights").slice(0, 36),
-            bullets,
-            cta: "Next slide →",
-          };
-        } else {
-          // Slide 3: Conclusion & Brand CTA
-          slideContent = {
-            kicker: "Summary",
-            headline: `Action Plan · ${brand.brandName}`,
-            subline: "Save this post and follow for daily actionable strategies.",
-            cta: "Save & Share",
+            cta: "Read caption for full details",
           };
         }
-      } else {
-        // Single Image or Reel
-        slideContent = {
-          kicker: slot.dayName,
-          headline: slot.topic,
-          subline: slot.hook,
-          cta: "Read caption for full details",
-        };
+
+        // Execute Layer 2 Programmatic Typography + Automated QA & Auto-Correction
+        const { finalBuffer, qualityScore } = await renderWithAutoCorrection({
+          backgroundBuffer: rawVisualBuffer,
+          aspectRatio,
+          content: slideContent,
+          brand,
+        });
+
+        lastQualityReport = qualityScore;
+
+        const url = await saveImageToUploads(finalBuffer, `${slot.slotId}_${i + 1}`);
+        mediaUrls.push(url);
       }
-
-      // Execute Layer 2 Programmatic Typography + Automated QA & Auto-Correction
-      const { finalBuffer, qualityScore, correctionsApplied } = await renderWithAutoCorrection({
-        backgroundBuffer: rawVisualBuffer,
-        aspectRatio,
-        content: slideContent,
-        brand,
-      });
-
-      lastQualityReport = qualityScore;
-
-      const url = await saveImageToUploads(finalBuffer, `${slot.slotId}_${i + 1}`);
-      mediaUrls.push(url);
     }
 
-    // 4. Update MongoDB with mediaUrls & quality report
+    // 4. Update MongoDB with mediaUrls, imageSource & quality report
     const updatedPlan = await WeeklyPlan.findOneAndUpdate(
       { _id: planId, "slots.slotId": slot.slotId },
       {
@@ -337,6 +386,7 @@ const processSingleSlot = async (planId, slot, productProfile) => {
           "slots.$.caption": caption,
           "slots.$.hashtags": hashtags,
           "slots.$.mediaUrls": mediaUrls,
+          "slots.$.imageSource": imageSource,
           "slots.$.qualityReport": lastQualityReport,
           "slots.$.status": "ready",
           "slots.$.error": null,
@@ -421,7 +471,7 @@ const executeBatchGeneration = async (planId) => {
 /**
  * Regenerate a single slot on user request
  */
-const regenerateSingleSlot = async (planId, slotId) => {
+const regenerateSingleSlot = async (planId, slotId, { forceAiImage = false } = {}) => {
   const plan = await WeeklyPlan.findById(planId);
   if (!plan) throw new Error("Weekly Plan not found");
 
@@ -432,14 +482,22 @@ const regenerateSingleSlot = async (planId, slotId) => {
   const productProfile = product?.aiProfile || {};
 
   // Mark generating
+  const updateSet = { "slots.$.status": "generating", "slots.$.isApproved": false };
+  if (forceAiImage) updateSet["slots.$.imageSource"] = "ai";
+
   await WeeklyPlan.findOneAndUpdate(
     { _id: planId, "slots.slotId": slotId },
-    { $set: { "slots.$.status": "generating", "slots.$.isApproved": false } }
+    { $set: updateSet }
   );
-  emitSocketUpdate(planId, { slotId, status: "generating", isApproved: false });
+  emitSocketUpdate(planId, {
+    slotId,
+    status: "generating",
+    isApproved: false,
+    imageSource: forceAiImage ? "ai" : (slot.imageSource || "ai"),
+  });
 
   // Run generation
-  await processSingleSlot(planId, slot, productProfile);
+  await processSingleSlot(planId, slot, productProfile, { forceAiImage });
 
   return WeeklyPlan.findById(planId);
 };
@@ -477,7 +535,7 @@ const scheduleApprovedSlots = async (planId, userId) => {
     const mediaItems = (slot.mediaUrls || []).map((u) => ({
       type: isVideoFile(u) ? "video" : "image",
       url: u,
-      source: "url",
+      source: slot.imageSource === "device" ? "upload" : "url",
     }));
 
     const hasVideo = mediaItems.some((m) => m.type === "video");
@@ -579,5 +637,8 @@ module.exports = {
   executeBatchGeneration,
   regenerateSingleSlot,
   scheduleApprovedSlots,
+  processSingleSlot,
+  saveUploadedSlotMedia,
+  hasDeviceMedia,
 };
 

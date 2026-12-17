@@ -9,6 +9,7 @@ const {
   addSlot,
   updateSlot,
   removeSlot,
+  uploadSlotMedia,
   generateAssets,
   regenerateSlot,
   toggleApproval,
@@ -26,6 +27,11 @@ weeklyPlanRouter.delete("/:id", deletePlan);
 weeklyPlanRouter.post("/:id/slots", addSlot);
 weeklyPlanRouter.patch("/:id/slots/:slotId", updateSlot);
 weeklyPlanRouter.delete("/:id/slots/:slotId", removeSlot);
+weeklyPlanRouter.post(
+  "/:id/slots/:slotId/upload-media",
+  express.raw({ type: ["image/*", "video/*"], limit: process.env.MAX_UPLOAD_SIZE || "50mb" }),
+  uploadSlotMedia
+);
 weeklyPlanRouter.post("/:id/generate-assets", generateAssets);
 weeklyPlanRouter.post("/:id/slots/:slotId/regenerate", regenerateSlot);
 weeklyPlanRouter.post("/:id/slots/:slotId/approve", toggleApproval);

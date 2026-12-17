@@ -30,6 +30,11 @@ const WeeklyPlanSlotSchema = new mongoose.Schema({
   caption: { type: String, default: "" },
   hashtags: { type: [String], default: [] },
   mediaUrls: { type: [String], default: [] }, // 1 URL for single, multiple for carousel slides
+  imageSource: {
+    type: String,
+    enum: ["ai", "device"],
+    default: "ai",
+  },
 
   // State Machine
   status: {

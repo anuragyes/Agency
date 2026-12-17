@@ -3,7 +3,7 @@
 // Strategy Blueprint -> 7-Day Interactive Customization -> Parallel Generation ->
 // Visual Review Gallery with Slide Flipper & Lightbox -> 1-Click Calendar Scheduling.
 // ─────────────────────────────────────────────────────────────
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Icon, { PlatformIcon } from "./Icon";
 import { Btn, Card, Modal, Pill, Segmented, Spinner, cx, useToast } from "./kit";
 import { useWorkspace } from "../store";
@@ -13,6 +13,7 @@ import {
   addWeeklySlot,
   updateWeeklySlot,
   removeWeeklySlot,
+  uploadWeeklySlotMedia,
   generateWeeklyAssets,
   regenerateWeeklySlot,
   toggleWeeklySlotApproval,
@@ -20,6 +21,8 @@ import {
   scheduleAllWeeklySlots,
   deleteWeeklyPlan,
 } from "../api";
+
+const isVideoUrl = (url) => /\.(mp4|mov|webm|m4v|quicktime)(\?.*)?$/i.test(String(url || ""));
 
 const GOAL_OPTIONS = [
   { value: "Engagement & Community Growth", label: "🔥 Viral Engagement & Community" },
@@ -53,6 +56,15 @@ function LoadingOverlay({ message = "Loading…" }) {
     >
       <Spinner size={40} />
       <span style={{ fontWeight: 700, fontSize: 15, color: "var(--sa-primary)" }}>{message}</span>
+      {/* Hidden per-day device file input (supports multi-select for carousels) */}
+      <input
+        ref={slotFileInputRef}
+        type="file"
+        hidden
+        accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+        multiple={pendingUploadSlot?.format === "carousel"}
+        onChange={handleSlotFilesSelected}
+      />
     </div>
   );
 }
@@ -73,6 +85,10 @@ export default function WeeklyPlannerView() {
   const [lightboxImg, setLightboxImg] = useState(null);
   const [editingSlot, setEditingSlot] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [imagePref, setImagePref] = useState("ai"); // "ai" | "device"
+  const [uploadingSlotId, setUploadingSlotId] = useState(null);
+  const [pendingUploadSlot, setPendingUploadSlot] = useState(null);
+  const slotFileInputRef = useRef(null);
 
   // Start date options: "tomorrow" | "today" | "nextMonday" | "custom"
   const [startMode, setStartMode] = useState("tomorrow");
@@ -260,19 +276,64 @@ export default function WeeklyPlannerView() {
     }
   };
 
-  // ── 5. Single-Slot Regeneration ──
-  const handleRegenerateSlot = async (slotId) => {
+  // ── 5. Single-Slot Regeneration & Device Image Upload ──
+  const handleRegenerateSlot = async (slotId, { forceAiImage = false } = {}) => {
     if (!activePlan?._id) return;
-    toast(`Regenerating post for ${slotId}…`, "info");
+    toast(forceAiImage ? `Generating AI image for ${slotId}…` : `Updating post ${slotId}…`, "info");
     try {
-      const res = await regenerateWeeklySlot(activePlan._id, slotId);
+      const res = await regenerateWeeklySlot(activePlan._id, slotId, { forceAiImage });
       if (res?.data) {
         setActivePlan(res.data);
-        toast(`Post ${slotId} refreshed with new assets!`, "success");
+        toast(`Post ${slotId} updated!`, "success");
       }
     } catch (err) {
       toast(`Regeneration error: ${err.message}`, "error");
     }
+  };
+
+  const triggerDeviceUpload = (slot) => {
+    if (!activePlan?._id || !slot) return;
+    setPendingUploadSlot(slot);
+    setTimeout(() => {
+      if (slotFileInputRef.current) {
+        slotFileInputRef.current.value = "";
+        slotFileInputRef.current.click();
+      }
+    }, 0);
+  };
+
+  const handleSlotFilesSelected = async (e) => {
+    const files = Array.from(e.target.files || []);
+    const target = pendingUploadSlot;
+    if (!files.length || !target || !activePlan?._id) return;
+
+    setUploadingSlotId(target.slotId);
+    try {
+      let latestPlan = activePlan;
+      for (let i = 0; i < files.length; i++) {
+        const mode = i === 0 ? "replace" : "append";
+        const res = await uploadWeeklySlotMedia(activePlan._id, target.slotId, files[i], { mode });
+        if (res?.data) latestPlan = res.data;
+      }
+      setActivePlan(latestPlan);
+      setActiveSlideIdx((prev) => ({ ...prev, [target.slotId]: 0 }));
+      toast(`Product photo attached to ${target.dayName}! Remaining days without photos will use AI.`, "success");
+    } catch (err) {
+      toast(`Upload failed: ${err.message}`, "error");
+    } finally {
+      setUploadingSlotId(null);
+      setPendingUploadSlot(null);
+    }
+  };
+
+  const handleClearDevicePhoto = async (slot) => {
+    if (!activePlan?._id || !slot) return;
+    if (slot.status === "ready") {
+      await handleRegenerateSlot(slot.slotId, { forceAiImage: true });
+      return;
+    }
+    await handleUpdateSlotField(slot.slotId, { imageSource: "ai", mediaUrls: [] });
+    toast(`${slot.dayName} switched back to AI image generation.`, "info");
   };
 
   // ── 6. Approvals ──
@@ -318,6 +379,9 @@ export default function WeeklyPlannerView() {
   const slots = activePlan?.slots || [];
   const readyCount = slots.filter((s) => s.status === "ready").length;
   const approvedCount = slots.filter((s) => s.isApproved && s.status === "ready").length;
+  const pendingSlots = slots.filter((s) => s.status === "blueprint" || s.status === "failed");
+  const deviceSlots = slots.filter((s) => s.imageSource === "device" && (s.mediaUrls || []).length > 0);
+  const pendingAiImageCount = pendingSlots.filter((s) => !(s.imageSource === "device" && (s.mediaUrls || []).length > 0)).length;
   const isScheduled = activePlan?.overallStatus === "scheduled";
 
   // ── Shared select/button styles using app vars ──
@@ -351,7 +415,15 @@ export default function WeeklyPlannerView() {
     <div className="sa-weekly-planner" style={{ display: "grid", gap: 20 }}>
       {/* ── Full-screen loading overlay ── */}
       {(loading && !activePlan) && <LoadingOverlay message="Loading your sprint…" />}
-      {generating && <LoadingOverlay message="AI is generating 7 posts in parallel… this takes ~30s" />}
+      {generating && (
+        <LoadingOverlay
+          message={
+            deviceSlots.length > 0
+              ? `Keeping ${deviceSlots.length} device photo${deviceSlots.length === 1 ? "" : "s"} & generating remaining AI posts in parallel…`
+              : "AI is generating posts in parallel… this takes ~30s"
+          }
+        />
+      )}
       {scheduling && <LoadingOverlay message="Scheduling approved posts to your calendar…" />}
       {resetting && <LoadingOverlay message="Resetting sprint…" />}
 
@@ -633,7 +705,7 @@ export default function WeeklyPlannerView() {
                 New Sprint
               </Btn>
 
-              {activePlan.overallStatus === "blueprint" && (
+              {!isScheduled && (activePlan.overallStatus === "blueprint" || pendingSlots.length > 0) && (
                 <Btn
                   variant="primary"
                   icon="sparkles"
@@ -641,7 +713,11 @@ export default function WeeklyPlannerView() {
                   loading={generating}
                   style={{ fontWeight: 700 }}
                 >
-                  Generate All in Parallel
+                  {deviceSlots.length > 0
+                    ? pendingAiImageCount > 0
+                      ? `Generate Remaining (${pendingAiImageCount}) with AI`
+                      : "Generate Captions with AI"
+                    : "Generate All with AI"}
                 </Btn>
               )}
 
@@ -664,6 +740,47 @@ export default function WeeklyPlannerView() {
               )}
             </div>
           </div>
+
+          {/* ── Visual Source Selector (All AI vs Select Product Image from Device) ── */}
+          {!isScheduled && (
+            <div
+              className="row between wrap"
+              style={{
+                marginTop: 12,
+                paddingTop: 12,
+                borderTop: "1px dashed var(--sa-border)",
+                gap: 12,
+                alignItems: "center",
+              }}
+            >
+              <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--sa-ink)" }}>
+                  Post Images:
+                </span>
+                <Segmented
+                  value={imagePref}
+                  onChange={setImagePref}
+                  options={[
+                    { value: "ai", label: "✨ Generate All by AI" },
+                    { value: "device", label: "📷 Select from Device (PC)" },
+                  ]}
+                />
+              </div>
+
+              <span className="small muted" style={{ fontSize: 12 }}>
+                {deviceSlots.length > 0 ? (
+                  <>
+                    📷 <b>{deviceSlots.length}</b> day{deviceSlots.length === 1 ? "" : "s"} using your product photo ({deviceSlots.map((s) => s.dayName).join(", ")})
+                    {pendingAiImageCount > 0 ? ` · ✨ ${pendingAiImageCount} remaining will be generated by AI` : ""}
+                  </>
+                ) : imagePref === "device" ? (
+                  "Click \"Select from Device\" on any day card (e.g. Tuesday). Days without a photo will be generated by AI."
+                ) : (
+                  "AI will generate images for all days, or upload your own product photo on any day below."
+                )}
+              </span>
+            </div>
+          )}
 
           {/* ── Post-schedule success banner ── */}
           {isScheduled && (
@@ -885,41 +1002,125 @@ export default function WeeklyPlannerView() {
                       overflow: "hidden",
                       position: "relative",
                       background: "var(--sa-gray-100)",
+                      border: imagePref === "device" && !currentImg ? "1.5px dashed var(--sa-primary)" : "none",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
                       marginBottom: 12,
                     }}
                   >
-                    {isGen ? (
+                    {/* Image Source Pill (Device vs AI) */}
+                    {(currentImg || slot.imageSource === "device") && !isGen && uploadingSlotId !== slot.slotId && (
+                      <span
+                        style={{
+                          position: "absolute",
+                          top: 8,
+                          left: 8,
+                          zIndex: 2,
+                          background: slot.imageSource === "device" ? "rgba(16, 185, 129, 0.92)" : "rgba(15, 23, 42, 0.72)",
+                          color: "#fff",
+                          borderRadius: 999,
+                          padding: "3px 8px",
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {slot.imageSource === "device" ? "📷 Device Photo" : "✨ AI Image"}
+                      </span>
+                    )}
+
+                    {/* Top-right upload / revert actions when visual exists */}
+                    {currentImg && !isGen && uploadingSlotId !== slot.slotId && !isScheduled && (
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: 8,
+                          right: 8,
+                          zIndex: 2,
+                          display: "flex",
+                          gap: 4,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => triggerDeviceUpload(slot)}
+                          style={{
+                            background: "rgba(255,255,255,0.92)",
+                            color: "#0f172a",
+                            border: "1px solid rgba(0,0,0,0.12)",
+                            borderRadius: 7,
+                            padding: "3px 7px",
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                          title="Upload a product photo from your PC for this day"
+                        >
+                          📷 {slot.imageSource === "device" ? "Change" : "Use PC Photo"}
+                        </button>
+                        {slot.imageSource === "device" && (
+                          <button
+                            type="button"
+                            onClick={() => handleClearDevicePhoto(slot)}
+                            style={{
+                              background: "rgba(15,23,42,0.8)",
+                              color: "#fff",
+                              border: "none",
+                              borderRadius: 7,
+                              padding: "3px 7px",
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                            title="Switch this day back to AI image generation"
+                          >
+                            Use AI
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {isGen || uploadingSlotId === slot.slotId ? (
                       <div style={{ textAlign: "center", color: "var(--sa-muted)" }}>
                         <Spinner size={28} />
-                        <div style={{ fontSize: 12, marginTop: 8 }}>Generating assets…</div>
+                        <div style={{ fontSize: 12, marginTop: 8 }}>
+                          {uploadingSlotId === slot.slotId ? "Uploading photo…" : "Generating assets…"}
+                        </div>
                       </div>
                     ) : currentImg ? (
                       <>
-                        <img
-                          src={currentImg}
-                          alt=""
-                          onClick={() => setLightboxImg(currentImg)}
-                          style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "zoom-in" }}
-                          referrerPolicy="no-referrer"
-                        />
-                        <span
-                          style={{
-                            position: "absolute",
-                            bottom: 6,
-                            right: 6,
-                            background: "rgba(0,0,0,0.6)",
-                            color: "#fff",
-                            borderRadius: 6,
-                            padding: "2px 6px",
-                            fontSize: 10,
-                            pointerEvents: "none",
-                          }}
-                        >
-                          🔍 Zoom
-                        </span>
+                        {isVideoUrl(currentImg) ? (
+                          <video
+                            src={currentImg}
+                            controls
+                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                          />
+                        ) : (
+                          <img
+                            src={currentImg}
+                            alt=""
+                            onClick={() => setLightboxImg(currentImg)}
+                            style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "zoom-in" }}
+                            referrerPolicy="no-referrer"
+                          />
+                        )}
+                        {!isVideoUrl(currentImg) && (
+                          <span
+                            style={{
+                              position: "absolute",
+                              bottom: 6,
+                              right: 6,
+                              background: "rgba(0,0,0,0.6)",
+                              color: "#fff",
+                              borderRadius: 6,
+                              padding: "2px 6px",
+                              fontSize: 10,
+                              pointerEvents: "none",
+                            }}
+                          >
+                            🔍 Zoom
+                          </span>
+                        )}
 
                         {/* Carousel slide dots + arrows */}
                         {isCarousel && mediaList.length > 1 && (
@@ -1001,11 +1202,25 @@ export default function WeeklyPlannerView() {
                         )}
                       </>
                     ) : (
-                      <div style={{ textAlign: "center", color: "var(--sa-faint)" }}>
-                        <Icon name="image" size={32} />
-                        <div style={{ fontSize: 12, marginTop: 6 }}>
-                          {slot.status === "failed" ? "⚠ Failed" : "Blueprint only"}
+                      <div style={{ textAlign: "center", color: "var(--sa-faint)", padding: "0 12px", display: "grid", gap: 8, justifyItems: "center" }}>
+                        <Icon name="image" size={28} />
+                        <div style={{ fontSize: 12 }}>
+                          {slot.status === "failed"
+                            ? "⚠ Failed"
+                            : imagePref === "device"
+                            ? "Upload product photo or leave for AI"
+                            : "AI will generate image"}
                         </div>
+                        {!isScheduled && (
+                          <Btn
+                            size="sm"
+                            variant={imagePref === "device" ? "primary" : "outline"}
+                            icon="upload"
+                            onClick={() => triggerDeviceUpload(slot)}
+                          >
+                            Select from Device
+                          </Btn>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1068,10 +1283,14 @@ export default function WeeklyPlannerView() {
                         size="sm"
                         variant="outline"
                         icon="refresh"
-                        onClick={() => handleRegenerateSlot(slot.slotId)}
-                        title="Re-roll only this post's image & copy"
+                        onClick={() => handleRegenerateSlot(slot.slotId, { forceAiImage: false })}
+                        title={
+                          slot.imageSource === "device"
+                            ? "Re-roll AI caption while keeping your device photo"
+                            : "Re-roll this post's AI image & caption"
+                        }
                       >
-                        Re-roll
+                        {slot.imageSource === "device" ? "Re-roll Copy" : "Re-roll"}
                       </Btn>
                       <Btn
                         size="sm"
@@ -1204,6 +1423,15 @@ export default function WeeklyPlannerView() {
           </div>
         )}
       </Modal>
+      {/* Hidden per-day device file input (supports multi-select for carousels) */}
+      <input
+        ref={slotFileInputRef}
+        type="file"
+        hidden
+        accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+        multiple={pendingUploadSlot?.format === "carousel"}
+        onChange={handleSlotFilesSelected}
+      />
     </div>
   );
 }

@@ -427,8 +427,39 @@ export const removeWeeklySlot = (planId, slotId) =>
 export const generateWeeklyAssets = (planId) =>
   call(`/api/weekly-planner/${planId}/generate-assets`, { method: "POST" });
 
-export const regenerateWeeklySlot = (planId, slotId) =>
-  call(`/api/weekly-planner/${planId}/slots/${slotId}/regenerate`, { method: "POST" });
+export const regenerateWeeklySlot = (planId, slotId, body = {}) =>
+  call(`/api/weekly-planner/${planId}/slots/${slotId}/regenerate`, { method: "POST", body });
+
+export async function uploadWeeklySlotMedia(planId, slotId, file, { mode = "replace" } = {}) {
+  let authHeaders = {};
+  try {
+    const token = localStorage.getItem("sociva_token");
+    if (token) authHeaders = { Authorization: `Bearer ${token}` };
+  } catch {
+    /* ignore */
+  }
+  const res = await fetch(
+    `${API_BASE}/api/weekly-planner/${encodeURIComponent(planId)}/slots/${encodeURIComponent(slotId)}/upload-media?mode=${encodeURIComponent(mode)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": file.type || "image/jpeg",
+        ...authHeaders,
+      },
+      body: file,
+    }
+  );
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    /* non-JSON */
+  }
+  if (!res.ok || json?.success === false) {
+    throw new Error(json?.message || `Upload failed (${res.status})`);
+  }
+  return json;
+}
 
 export const toggleWeeklySlotApproval = (planId, slotId) =>
   call(`/api/weekly-planner/${planId}/slots/${slotId}/approve`, { method: "POST" });

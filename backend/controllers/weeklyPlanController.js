@@ -9,6 +9,7 @@ const {
   executeBatchGeneration,
   regenerateSingleSlot,
   scheduleApprovedSlots,
+  saveUploadedSlotMedia,
 } = require("../services/weeklyPlanService.js");
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
@@ -164,9 +165,45 @@ const updateSlot = async (req, res, next) => {
     if (updates.caption !== undefined) slot.caption = updates.caption;
     if (updates.hashtags !== undefined) slot.hashtags = updates.hashtags;
     if (updates.platform !== undefined) slot.platform = updates.platform;
+    if (updates.imageSource !== undefined) slot.imageSource = updates.imageSource;
+    if (Array.isArray(updates.mediaUrls)) slot.mediaUrls = updates.mediaUrls;
 
     await plan.save();
     return res.json({ success: true, data: plan });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * POST /api/weekly-planner/:id/slots/:slotId/upload-media
+ * Upload a product image or video directly from the user's PC for a single day slot.
+ */
+const uploadSlotMedia = async (req, res, next) => {
+  try {
+    const { id, slotId } = req.params;
+    const mode = req.query?.mode === "append" ? "append" : "replace";
+
+    if (!mongoose.isValidObjectId(id)) return fail(res, 400, "Invalid plan ID");
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return fail(res, 400, "Empty upload body — attach an image or video file.");
+    }
+
+    const plan = await WeeklyPlan.findById(id);
+    if (!plan) return fail(res, 404, "Weekly plan not found");
+
+    const slot = plan.slots.find((s) => s.slotId === slotId);
+    if (!slot) return fail(res, 404, "Slot not found");
+
+    const mimeType = req.get("content-type") || "image/jpeg";
+    const baseUrl = `${req.protocol}://${req.get("host")}`;
+    const url = await saveUploadedSlotMedia(req.body, { slotId, mimeType, baseUrl });
+
+    slot.imageSource = "device";
+    slot.mediaUrls = mode === "append" && Array.isArray(slot.mediaUrls) ? [...slot.mediaUrls, url] : [url];
+    await plan.save();
+
+    return res.status(201).json({ success: true, data: plan, uploadedUrl: url });
   } catch (err) {
     next(err);
   }
@@ -213,7 +250,8 @@ const generateAssets = async (req, res, next) => {
 const regenerateSlot = async (req, res, next) => {
   try {
     const { id, slotId } = req.params;
-    const updatedPlan = await regenerateSingleSlot(id, slotId);
+    const forceAiImage = req.body?.forceAiImage === true;
+    const updatedPlan = await regenerateSingleSlot(id, slotId, { forceAiImage });
     return res.json({ success: true, data: updatedPlan });
   } catch (err) {
     next(err);
@@ -292,6 +330,7 @@ module.exports = {
   addSlot,
   updateSlot,
   removeSlot,
+  uploadSlotMedia,
   generateAssets,
   regenerateSlot,
   toggleApproval,
