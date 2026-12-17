@@ -56,15 +56,6 @@ function LoadingOverlay({ message = "Loading…" }) {
     >
       <Spinner size={40} />
       <span style={{ fontWeight: 700, fontSize: 15, color: "var(--sa-primary)" }}>{message}</span>
-      {/* Hidden per-day device file input (supports multi-select for carousels) */}
-      <input
-        ref={slotFileInputRef}
-        type="file"
-        hidden
-        accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
-        multiple={pendingUploadSlot?.format === "carousel"}
-        onChange={handleSlotFilesSelected}
-      />
     </div>
   );
 }

@@ -13,13 +13,28 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/webhook?hub.mode=subscribe&hub.verify_token=sociva_webhook_verify_token&hub.challenge=1158201244",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "webhook"],
+          "path": [
+            "api",
+            "inbox",
+            "webhook"
+          ],
           "query": [
-            { "key": "hub.mode", "value": "subscribe" },
-            { "key": "hub.verify_token", "value": "sociva_webhook_verify_token" },
-            { "key": "hub.challenge", "value": "1158201244" }
+            {
+              "key": "hub.mode",
+              "value": "subscribe"
+            },
+            {
+              "key": "hub.verify_token",
+              "value": "sociva_webhook_verify_token"
+            },
+            {
+              "key": "hub.challenge",
+              "value": "1158201244"
+            }
           ]
         },
         "description": "Tests the verification challenge handshake that Meta (Instagram/Facebook) requires when you configure a webhook URL in Meta App Dashboard."
@@ -30,7 +45,10 @@
       "request": {
         "method": "POST",
         "header": [
-          { "key": "Content-Type", "value": "application/json" }
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
         ],
         "body": {
           "mode": "raw",
@@ -39,9 +57,15 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/webhook",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "webhook"]
+          "path": [
+            "api",
+            "inbox",
+            "webhook"
+          ]
         },
         "description": "Simulates Meta sending a real Instagram Messaging webhook event. Server immediately responds with EVENT_RECEIVED (200 OK), filters the event, queues to BullMQ, and invokes AI Agent."
       }
@@ -51,7 +75,10 @@
       "request": {
         "method": "POST",
         "header": [
-          { "key": "Content-Type", "value": "application/json" }
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
         ],
         "body": {
           "mode": "raw",
@@ -60,9 +87,15 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/simulate",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "simulate"]
+          "path": [
+            "api",
+            "inbox",
+            "simulate"
+          ]
         },
         "description": "Passes through Backend Filtering, gets enqueued to BullMQ AI queue, generates sentiment & intent score, and pushes live update to Socket.IO dashboard."
       }
@@ -72,7 +105,10 @@
       "request": {
         "method": "POST",
         "header": [
-          { "key": "Content-Type", "value": "application/json" }
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
         ],
         "body": {
           "mode": "raw",
@@ -81,9 +117,15 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/simulate",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "simulate"]
+          "path": [
+            "api",
+            "inbox",
+            "simulate"
+          ]
         },
         "description": "Demonstrates Optimization #1 & #2: Backend filter discards brand echo messages before reaching AI or Socket.IO, preventing infinite reply loops."
       }
@@ -93,7 +135,10 @@
       "request": {
         "method": "POST",
         "header": [
-          { "key": "Content-Type", "value": "application/json" }
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
         ],
         "body": {
           "mode": "raw",
@@ -102,9 +147,15 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/simulate",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "simulate"]
+          "path": [
+            "api",
+            "inbox",
+            "simulate"
+          ]
         },
         "description": "Demonstrates spam filtering: Irrelevant spam is dropped immediately, saving LLM token cost."
       }
@@ -117,13 +168,31 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/conversations",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "conversations"],
+          "path": [
+            "api",
+            "inbox",
+            "conversations"
+          ],
           "query": [
-            { "key": "folder", "value": "all", "disabled": true },
-            { "key": "channel", "value": "instagram", "disabled": true },
-            { "key": "q", "value": "pricing", "disabled": true }
+            {
+              "key": "folder",
+              "value": "all",
+              "disabled": true
+            },
+            {
+              "key": "channel",
+              "value": "instagram",
+              "disabled": true
+            },
+            {
+              "key": "q",
+              "value": "pricing",
+              "disabled": true
+            }
           ]
         },
         "description": "Retrieves conversations sorted by most recent message, with support for folder, platform, and search filters."
@@ -137,9 +206,17 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/conversations/{{CONVERSATION_ID}}/messages",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "conversations", "{{CONVERSATION_ID}}", "messages"]
+          "path": [
+            "api",
+            "inbox",
+            "conversations",
+            "{{CONVERSATION_ID}}",
+            "messages"
+          ]
         },
         "description": "Replace {{CONVERSATION_ID}} with an _id from the Get Conversations list to retrieve the full chat history."
       }
@@ -149,7 +226,10 @@
       "request": {
         "method": "POST",
         "header": [
-          { "key": "Content-Type", "value": "application/json" }
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
         ],
         "body": {
           "mode": "raw",
@@ -158,9 +238,17 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/conversations/{{CONVERSATION_ID}}/reply",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "conversations", "{{CONVERSATION_ID}}", "reply"]
+          "path": [
+            "api",
+            "inbox",
+            "conversations",
+            "{{CONVERSATION_ID}}",
+            "reply"
+          ]
         },
         "description": "Sends reply via official Instagram Messaging API and persists in MongoDB, broadcasting live update via Socket.IO."
       }
@@ -173,9 +261,15 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/stats",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "stats"]
+          "path": [
+            "api",
+            "inbox",
+            "stats"
+          ]
         },
         "description": "Returns counts for auto-replied messages, avg response time, sales leads, and open issues."
       }
@@ -185,7 +279,10 @@
       "request": {
         "method": "POST",
         "header": [
-          { "key": "Content-Type", "value": "application/json" }
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
         ],
         "body": {
           "mode": "raw",
@@ -194,12 +291,21 @@
         "url": {
           "raw": "http://localhost:5000/api/inbox/auto-reply",
           "protocol": "http",
-          "host": ["localhost"],
+          "host": [
+            "localhost"
+          ],
           "port": "5000",
-          "path": ["api", "inbox", "auto-reply"]
+          "path": [
+            "api",
+            "inbox",
+            "auto-reply"
+          ]
         },
         "description": "Toggles whether the AI agent automatically replies to qualifying incoming messages or leaves them as suggested drafts."
       }
     }
   ]
 }
+// list of product 
+
+http: //localhost:5000/api/intelligence/posts?productId=6ae709897663c2c02a1900e2&platform=instagram&limit=20

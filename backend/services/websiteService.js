@@ -30,7 +30,7 @@ function extractTextFromHtml(html = "") {
     const title = titleMatch ? titleMatch[1].trim() : "";
 
     const metaDescMatch = html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i) ||
-                          html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*name=["']description["']/i);
+        html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*name=["']description["']/i);
     const metaDescription = metaDescMatch ? metaDescMatch[1].trim() : "";
 
     // Remove script, style, svg, noscript, nav, footer, header tags
@@ -93,6 +93,8 @@ async function crawlWebsite(url) {
             },
             maxRedirects: 5,
         });
+
+        console.log("this is the html text from the url wbsite ", response.data);
 
         if (response.data && typeof response.data === "string") {
             const extracted = extractTextFromHtml(response.data);
